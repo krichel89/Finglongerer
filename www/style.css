@@ -169,3 +169,8 @@ html.ha main{padding-bottom:0}
 #tvbody .pcount{font-weight:700;font-size:1.1rem}#tvbody .pcount:empty{display:none}
 
 #tvbody button.plugoff{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--dim)}#tvbody button.plugoff.pon{color:#fff;background:#238636;border-color:#2ea043}#tvbody button.plugoff.poff{color:#3fb950}#tvbody button.plugoff svg{margin:0}#tvbody button.plugoff .ptxt{font-size:.9rem}
+
+#tvbody button.seq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--dim)}#tvbody button.seq svg{margin:0}#tvbody button.seq .ptxt{font-size:.9rem}
+#tvbody button.seq.on.pon{color:#fff;background:#238636;border-color:#2ea043}#tvbody button.seq.on.poff{color:#3fb950}#tvbody button.seq.off{color:var(--bad)}
+#tvbody button.seq.count{background:#5a3b00;border-color:var(--orange);color:var(--orange)}
+.seqrow{display:grid;grid-template-columns:1fr 1fr 5.5rem;gap:8px}

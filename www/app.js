@@ -21,11 +21,11 @@ const newId = () => Math.random().toString(36).slice(2, 8);
 
 // ---- gemerkter Zustand der Oberfläche: Reihenfolge, aufgeklappte Einträge
 const UI_KEY = 'finglongerer.ui';
-const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}};
-try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = o.order || []; ui.open = o.open || {}; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; } } catch (e) { /* neu anfangen */ }
+const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null};
+try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = o.order || []; ui.open = o.open || {}; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; } } catch (e) { /* neu anfangen */ }
 { const first = Object.keys(ui.open).find(k => /^[gb]:/.test(k) && ui.open[k]);   // alte Stände: nur einen offen lassen
   Object.keys(ui.open).forEach(k => { if (/^[gb]:/.test(k) && k !== first) ui.open[k] = false; }); }
-const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs})); } catch (e) { /* egal */ } };
+const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq})); } catch (e) { /* egal */ } };
 const presetNames = {}, presetLoc = {}, presetRows = {}, presetRow2 = {};
 
 async function api(path, body) {
@@ -498,7 +498,7 @@ $('#btn-settings').onclick = () => {
   cfg.speakers.forEach((sp, i) => { if (sp.ip) rs.append(el('option', {value: i, text: sp.name})); });
   $('#reboot-go').disabled = !rs.options.length;
   if (!$('#scan-net').value.trim()) $('#scan-net').value = netPrefix();
-  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; plugOptions([]); $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
+  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; plugOptions([]); seqFill(); $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
   setStab(ui.tab); $('#dlg').showModal(); haSync();
 };
 $('#reboot-go').onclick = async e => {
@@ -568,7 +568,7 @@ $('#dlg-form').addEventListener('submit', async ev => {
   const haUrl = $('#ha-url').value.trim();
   if (haUrl && !HA_RE.test(haUrl)) { $('#dlg-err').textContent = t('ha.badUrl'); return; }
   haSave({url: haUrl, clean: $('#ha-clean').checked, token: $('#ha-token').value.trim()});
-  saveUi();
+  seqSave(); saveUi();
   const ent = $('#plug-ent').value;
   try { STNative.storage.setItem(PLUG_KEY, ENT_RE.test(ent) ? ent : ''); } catch (ex) { /* egal */ }
   plugState = ''; buildTv(); plugRefresh();
@@ -648,53 +648,71 @@ async function haCall(method, path, body) {
 }
 const haReq = (method, url, path, token, body) => STNative.haApi(method, url, path, token, body)
   .catch(e => { throw /HTTP 40[13]\b/.test(e.message) ? new Error(t('plug.badToken')) : e; });
-function plugShow() {
-  document.querySelectorAll('[data-plug], [data-plugoff]').forEach(b => {
+function plugShow() {   // "An"-Taste grün, solange die Steckdose an ist
+  document.querySelectorAll('[data-seq="on"]').forEach(b => {
     b.classList.toggle('pon', plugState === 'on'); b.classList.toggle('poff', plugState === 'off');
-    const tip = plugState === 'on' ? t('plug.on') : plugState === 'off' ? t('plug.off') : t('set.plug');
-    b.title = tip; b.setAttribute('aria-label', tip);
   });
 }
-// Steckdose schalten. Aus: erst den Stick schlafen legen (Projektor geht über HDMI-CEC mit), 20 s warten, dann Strom aus.
-// Während des Countdowns bricht ein weiterer Druck ab.
-const PLUG_DELAY = 20;
-let plugCount = null;
+// Tasten "An" und "Aus": je zwei frei wählbare Aktionen nacheinander, dazwischen eine Pause (Einstellungen → Google TV).
+// Ein zweiter Druck während der Pause bricht ab.
+const ACTS = ['', 'plugOn', 'plugOff', 'tvOn', 'tvOff'];
+const actName = a => a === 'plugOn' ? t('act.plugOn') : a === 'plugOff' ? t('act.plugOff') : a === 'tvOn' ? t('act.tvOn') : a === 'tvOff' ? t('act.tvOff') : t('act.none');
+const SEQ_DEFAULT = {on: {a: 'plugOn', b: 'tvOn', wait: 5}, off: {a: 'tvOff', b: 'plugOff', wait: 10}};
+const seqLoad = k => seqNorm(k, ui.seq && ui.seq[k] || {});
+function seqNorm(k, o) {
+  const d = SEQ_DEFAULT[k];
+  const w = Number.isFinite(+o.wait) && o.wait !== '' && o.wait != null ? Math.min(120, Math.max(0, Math.round(+o.wait))) : d.wait;
+  return {a: ACTS.includes(o.a) ? o.a : d.a, b: ACTS.includes(o.b) ? o.b : d.b, wait: w};
+}
+function seqFill() {
+  for (const k of ['on', 'off']) {
+    const q = seqLoad(k);
+    for (const x of ['a', 'b']) { const sel = $('#seq-' + k + '-' + x); sel.textContent = ''; ACTS.forEach(a => sel.append(el('option', {value: a, text: actName(a)}))); sel.value = q[x]; }
+    $('#seq-' + k + '-w').value = q.wait;
+  }
+}
+function seqSave() {
+  ui.seq = {};
+  for (const k of ['on', 'off']) ui.seq[k] = seqNorm(k, {a: $('#seq-' + k + '-a').value, b: $('#seq-' + k + '-b').value, wait: $('#seq-' + k + '-w').value});
+}
 async function plugSwitch(on) {
   const ent = plugEnt(), dom = ent.split('.')[0];
   await haCall('POST', '/api/services/' + dom + '/' + (on ? 'turn_on' : 'turn_off'), {entity_id: ent});
   await new Promise(r => setTimeout(r, 600)); await plugRefresh();
 }
-function plugCountShow(n) {
-  document.querySelectorAll('[data-plug]').forEach(b => {
-    b.classList.toggle('count', n != null);
-    let sp = b.querySelector('.pcount'); if (!sp) { sp = el('span', {class: 'pcount'}); b.append(sp); }
-    sp.textContent = n != null ? n + ' s' : '';
-  });
+async function tvPowerAct(on) {
+  const c = tvLoad(); if (!(c.ip && c.paired)) throw new Error(t('seq.noTv'));
+  let woke = false;
+  if (on && c.mac) { try { await STNative.tv.wake(c.mac); woke = true; } catch (e) { /* weiter */ } }
+  try { await STNative.tv.power(c.ip, on); } catch (e) { if (woke) { toast(t('tv.woke')); return; } throw e; }
 }
-async function plugClick(b, c) {
-  if (plugCount) { clearInterval(plugCount.timer); plugCount = null; plugCountShow(null); toast(t('plug.cancel')); return; }
-  if (b.disabled) return;
-  b.disabled = true;
-  try { await plugRefresh(); } finally { b.disabled = false; }
-  if (plugState !== 'on') { b.disabled = true; try { await plugSwitch(true); } catch (e) { toast(e.message, true); } finally { b.disabled = false; } return; }
-  if (c.ip && c.paired) { try { await STNative.tv.power(c.ip, false); } catch (e) { toast(e.message, true); /* Stick nicht erreichbar: trotzdem nach Ablauf ausschalten */ } }
-  const pc = {n: PLUG_DELAY}; plugCount = pc; plugCountShow(pc.n); toast(t('plug.shutdown', PLUG_DELAY));
-  pc.timer = setInterval(async () => {
-    pc.n--; plugCountShow(pc.n);
-    if (pc.n > 0) return;
-    clearInterval(pc.timer); plugCount = null; plugCountShow(null);
-    try { await plugSwitch(false); } catch (e) { toast(e.message, true); }
-  }, 1000);
+async function seqAct(a) {
+  if (a === 'plugOn' || a === 'plugOff') { if (!plugEnt()) return; await plugSwitch(a === 'plugOn'); }
+  else if (a === 'tvOn' || a === 'tvOff') await tvPowerAct(a === 'tvOn');
 }
-// Stromtaste: ist die Steckdose aus, einschalten; sonst sofort ausschalten (ohne Stick herunterzufahren, ohne Wartezeit); ein laufender Countdown wird beendet
-async function plugOffNow(b) {
-  if (b.disabled) return;
-  if (plugCount) { clearInterval(plugCount.timer); plugCount = null; plugCountShow(null); }
-  b.disabled = true;
+let seqRun = null;
+function seqCount(b, n) {
+  b.classList.toggle('count', n != null);
+  let sp = b.querySelector('.pcount'); if (!sp) { sp = el('span', {class: 'pcount'}); b.append(sp); }
+  sp.textContent = n != null ? n + ' s' : '';
+}
+async function seqClick(b) {
+  if (seqRun) { seqRun.cancel = true; clearTimeout(seqRun.timer); seqRun.wake && seqRun.wake(); toast(t('seq.cancel')); return; }
+  const k = b.dataset.seq, q = seqLoad(k), run = {cancel: false}; seqRun = run;
+  const step = async a => { try { await seqAct(a); } catch (e) { toast(e.message, true); } };
   try {
-    await plugRefresh();
-    if (plugState === 'on') { await plugSwitch(false); toast(t('plug.offDone')); } else await plugSwitch(true);
-  } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+    b.classList.add('wait');
+    await step(q.a);
+    b.classList.remove('wait');
+    if (q.a && q.b && q.wait > 0 && !run.cancel) {
+      for (let n = q.wait; n > 0 && !run.cancel; n--) {
+        seqCount(b, n);
+        await new Promise(r => { run.wake = r; run.timer = setTimeout(r, 1000); });
+      }
+      seqCount(b, null);
+    }
+    if (q.b && !run.cancel) { b.classList.add('wait'); await step(q.b); }
+  } finally { b.classList.remove('wait'); seqCount(b, null); seqRun = null; }
 }
 async function plugRefresh() {
   const ent = plugEnt(); if (!ent) return;
@@ -709,21 +727,18 @@ const tvBusy = async (b, fn) => {
   b.disabled = true; b.classList.add('wait');
   try { await new Promise(r => setTimeout(r, 30)); await fn(); } finally { b.disabled = false; b.classList.remove('wait'); }
 };
-function plugBtn() {
-  const b = el('button', {type: 'button', class: 'plug', 'data-plug': '1'});
-  b.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
-  if (plugCount) setTimeout(() => plugCountShow(plugCount ? plugCount.n : null), 0);
-  return b;
-}
-function plugOffBtn() {   // Stromtaste: zeigt den Zustand der Steckdose; antippen schaltet sie um (an → sofort aus)
-  const b = el('button', {type: 'button', class: 'plugoff', 'data-plugoff': '1'});
-  b.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
+function seqBtn(k) {
+  const lbl = k === 'on' ? t('seq.on') : t('tv.off');
+  const b = el('button', {type: 'button', class: 'seq ' + k, 'data-seq': k, title: lbl, 'aria-label': lbl});
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
+  b.append(el('span', {class: 'ptxt', text: lbl}));
+  if (seqRun) b.disabled = false;
   return b;
 }
 function buildTv() {
   const c = tvLoad(), body = $('#tvbody'); body.textContent = '';
   if (!(c.ip && c.paired)) {
-    if (plugEnt()) body.append(el('div', {class: 'tvrow one'}, plugBtn()));
+    if (plugEnt()) body.append(el('div', {class: 'tvrow two'}, seqBtn('on'), seqBtn('off')));
     body.append(el('p', {class: 'hint', text: t('tv.notPaired')}), el('button', {type: 'button', text: t('tv.openSettings'), 'data-tvsettings': '1'}));
     plugShow(); return;
   }
@@ -745,8 +760,6 @@ function buildTv() {
     if (ICON[label]) b.innerHTML = icon(label); else b.textContent = label;
     return b;
   };
-  const off = el('button', {type: 'button', class: 'tvoff', title: t('tv.off'), 'aria-label': t('tv.off'), 'data-tvpower': 'off'});
-  off.innerHTML = icon('power');
   const skip = (n, tip) => { const b = el('button', {type: 'button', title: tip, 'aria-label': tip, 'data-tvskip': n}); b.innerHTML = icon(n); return b; };
   const gap = () => el('span');
   // Tastatur: Taste öffnet die Handy-Tastatur über ein unsichtbares Feld; der Text erscheint in der Taste und live auf dem Fernseher
@@ -755,9 +768,7 @@ function buildTv() {
   const form = el('form', {class: 'tvq', autocomplete: 'off'},
     el('input', {type: 'text', id: 'tv-q', name: 'tvq', enterkeyhint: 'send', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-hidden': 'true', tabindex: '-1'}));
   body.append(
-    ...(plugEnt()
-      ? [el('div', {class: 'tvrow'}, (off.title = t('plug.standby'), off.setAttribute('aria-label', t('plug.standby')), off), plugOffBtn(), (() => { const m = el('button', {type: 'button', title: t('tv.searchTip'), 'aria-label': t('tv.searchTip'), 'data-tvvoice': '1'}); m.innerHTML = icon('mic'); return m; })())]
-      : [el('div', {class: 'tvrow two'}, off, (() => { const m = el('button', {type: 'button', title: t('tv.searchTip'), 'aria-label': t('tv.searchTip'), 'data-tvvoice': '1'}); m.innerHTML = icon('mic'); return m; })())]),
+    el('div', {class: 'tvrow'}, seqBtn('on'), seqBtn('off'), (() => { const m = el('button', {type: 'button', title: t('tv.searchTip'), 'aria-label': t('tv.searchTip'), 'data-tvvoice': '1'}); m.innerHTML = icon('mic'); return m; })()),
     el('div', {class: 'tvrow'}, skip('prev', t('tv.prev')), k('play', 85, t('tv.play')), skip('next', t('tv.next'))),
     el('div', {class: 'dpad'}, gap(), k('▲', 19), gap(), k('◀', 21), k('OK', 23, '', 'okb'), k('▶', 22), gap(), k('▼', 20), gap()),
     el('div', {class: 'tvrow'}, k('back', 4, t('tv.back')), k('home', 3, t('tv.home')), k('menu', 82, t('tv.menu'))),
@@ -857,22 +868,13 @@ $('#tvbody').addEventListener('click', ev => {
   if (b.dataset.tvskip) return;      // läuft über Zeiger-Ereignisse (kurz/lang)
   if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); STNative.tv.kbProbe(tvLoad().ip).then(r => { if (r !== 'ok') tvNoField(r); }).catch(() => { /* Meldung kommt beim Senden */ }); return; }
   const c = tvLoad();
-  if (b.dataset.plug) { plugClick(b, c); return; }
-  if (b.dataset.plugoff) { plugOffNow(b); return; }
+  if (b.dataset.seq) { seqClick(b); return; }
   if (!(c.ip && c.paired)) return;
   tvBusy(b, async () => {
     if (b.dataset.tvkey) await STNative.tv.key(c.ip, +b.dataset.tvkey);
     else if (b.dataset.tvvoice) {
       if (!voiceOn) { await STNative.tv.voice(c.ip, true); voiceOn = true; b.classList.add('rec'); toast(t('tv.voiceOff')); voiceTimer = setTimeout(voiceStop, 21000); }
       else await voiceStop();
-    }
-    else if (b.dataset.tvpower) {
-      const on = b.dataset.tvpower === 'on';
-      // Ein: erst Weckruf (Wake-on-LAN) an die MAC-Adresse, dann Einschalttaste über die Verbindung
-      let woke = false;
-      if (on && c.mac) { try { await STNative.tv.wake(c.mac); woke = true; } catch (e) { /* weiter */ } }
-      try { await STNative.tv.power(c.ip, on); }
-      catch (e) { if (woke) { toast(t('tv.woke')); return; } throw e; }
     }
   }).catch(e => toast(e.message, true));
 });

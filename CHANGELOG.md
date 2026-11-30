@@ -4,6 +4,9 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.37.0
+- Google-TV-Reiter: Standby-, Strom- und Countdown-Taste ersetzt durch zwei Tasten „An“ und „Aus“. Jede führt zwei Aktionen nacheinander aus (Steckdose ein/aus, Fernseher einschalten/herunterfahren, keine) mit einstellbarer Pause dazwischen – Einstellungen → Google TV. Voreinstellung: An = Steckdose ein, 5 s, Fernseher einschalten; Aus = Fernseher herunterfahren, 10 s, Steckdose aus. Ein zweiter Druck in der Pause bricht ab. „An“ ist grün, solange die Steckdose an ist. Die Einstellung ist Teil von Export/Import.
+
 ## 0.36.3
 - Tastatur: Der Fernseher fügt gesendeten Text an der Cursorstelle ein. Deshalb wird nur noch das Neue gesendet (vorher kamen bei schnellem Tippen Zeichen doppelt an); Löschen läuft als Rücktaste.
 
