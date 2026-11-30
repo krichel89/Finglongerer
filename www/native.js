@@ -21,6 +21,14 @@
     if (res.status >= 400) throw new Error('HTTP ' + res.status);
     return typeof res.data === 'string' ? res.data : String(res.data == null ? '' : JSON.stringify(res.data));
   }
+  // Öffentliche HTTPS-JSON-Abfrage (Update-Prüfung), nativ
+  async function getJson(url) {
+    const call = plugin();
+    if (!call) throw new Error(window.STI18n.t(lang(), 'err.nativeOnly'));
+    const res = await call({url, method: 'GET', responseType: 'text', headers: {Accept: 'application/vnd.github+json'}, connectTimeout: 6000, readTimeout: 10000});
+    if (res.status >= 400) throw new Error('HTTP ' + res.status);
+    return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+  }
   // Home-Assistant-REST (nativ, keine CORS-Sperre): base = http(s)://host:port, Token = Langzeit-Zugangstoken
   async function haApi(method, base, path, token, body) {
     const call = plugin();
@@ -80,5 +88,5 @@
   // Fernseher (Google TV): Klasse "tv" für größere Oberfläche und sichtbaren Fokus; ?tv=1 zum Ansehen im Browser
   try { if ((window.STDevice && window.STDevice.isTv()) || /[?&]tv=1\b/.test(location.search)) document.documentElement.classList.add('tv'); } catch (e) { /* kein Fernseher */ }
   const tick = () => { try { if (window.STDevice && window.STDevice.tick) window.STDevice.tick(); } catch (e) { /* ohne Vibration */ } };
-  window.STNative = {http, haApi, tcp, tv, ha, tick, WebSocket: window.WebSocket, storage, lang, langPref, setLangPref};
+  window.STNative = {getJson, http, haApi, tcp, tv, ha, tick, WebSocket: window.WebSocket, storage, lang, langPref, setLangPref};
 })();

@@ -498,7 +498,7 @@ $('#btn-settings').onclick = () => {
   cfg.speakers.forEach((sp, i) => { if (sp.ip) rs.append(el('option', {value: i, text: sp.name})); });
   $('#reboot-go').disabled = !rs.options.length;
   if (!$('#scan-net').value.trim()) $('#scan-net').value = netPrefix();
-  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; plugOptions([]); seqFill(); $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
+  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
   setStab(ui.tab); $('#dlg').showModal(); haSync();
 };
 $('#reboot-go').onclick = async e => {
@@ -648,9 +648,11 @@ async function haCall(method, path, body) {
 }
 const haReq = (method, url, path, token, body) => STNative.haApi(method, url, path, token, body)
   .catch(e => { throw /HTTP 40[13]\b/.test(e.message) ? new Error(t('plug.badToken')) : e; });
-function plugShow() {   // "An"-Taste grün, solange die Steckdose an ist
-  document.querySelectorAll('[data-seq="on"]').forEach(b => {
-    b.classList.toggle('pon', plugState === 'on'); b.classList.toggle('poff', plugState === 'off');
+function plugShow() {   // "An" grün bei eingeschalteter, "Aus" rot bei ausgeschalteter Steckdose; der erreichte Zustand ist gesperrt
+  document.querySelectorAll('[data-seq]').forEach(b => {
+    const k = b.dataset.seq, hit = plugState === (k === 'on' ? 'on' : 'off');
+    b.classList.toggle('hit', hit);
+    b.disabled = hit && !seqRun;
   });
 }
 // Tasten "An" und "Aus": je zwei frei wählbare Aktionen nacheinander, dazwischen eine Pause (Einstellungen → Google TV).
@@ -712,7 +714,7 @@ async function seqClick(b) {
       seqCount(b, null);
     }
     if (q.b && !run.cancel) { b.classList.add('wait'); await step(q.b); }
-  } finally { b.classList.remove('wait'); seqCount(b, null); seqRun = null; }
+  } finally { b.classList.remove('wait'); seqCount(b, null); seqRun = null; plugShow(); }
 }
 async function plugRefresh() {
   const ent = plugEnt(); if (!ent) return;
@@ -732,7 +734,6 @@ function seqBtn(k) {
   const b = el('button', {type: 'button', class: 'seq ' + k, 'data-seq': k, title: lbl, 'aria-label': lbl});
   b.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
   b.append(el('span', {class: 'ptxt', text: lbl}));
-  if (seqRun) b.disabled = false;
   return b;
 }
 function buildTv() {
@@ -1031,3 +1032,22 @@ buildTv(); applyTabs();
 // Kurzes Antippen-Feedback für alle Tasten (nicht für Regler, Auswahl- und Eingabefelder)
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('button:not([data-tvskip])'); if (b && !b.disabled) STNative.tick(); }, true);
 document.addEventListener('pointerdown', ev => { const b = ev.target.closest && ev.target.closest('button[data-tvskip]'); if (b && !b.disabled) STNative.tick(); }, true);
+// Update-Prüfung: neuestes Release auf GitHub; bei neuerer Version führt die Taste direkt zum Download der APK
+const REPO = 'krichel89/Finglongerer';
+const verNum = v => String(v).replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
+const verNewer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let updUrl = '';
+$('#upd').addEventListener('click', async () => {
+  const b = $('#upd'), out = $('#upd-res');
+  if (updUrl) { location.href = updUrl; return; }
+  b.disabled = true; out.textContent = t('upd.checking');
+  try {
+    const j = await STNative.getJson('https://api.github.com/repos/' + REPO + '/releases/latest');
+    const tag = String(j.tag_name || '');
+    const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name) && String(a.browser_download_url).startsWith('https://github.com/' + REPO + '/'));
+    if (!tag || !verNewer(tag, window.APP_VERSION || '0')) { out.textContent = t('upd.current', window.APP_VERSION || '?'); }
+    else if (!apk) { out.textContent = t('upd.noApk', tag.replace(/^v/i, '')); }
+    else { updUrl = apk.browser_download_url; b.textContent = t('upd.get', tag.replace(/^v/i, '')); out.textContent = t('upd.new', tag.replace(/^v/i, ''), window.APP_VERSION || '?'); }
+  } catch (e) { out.textContent = t('upd.fail', e.message); }
+  finally { b.disabled = false; }
+});
