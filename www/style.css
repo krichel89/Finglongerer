@@ -176,3 +176,5 @@ html.ha main{padding-bottom:0}
 #tvbody button.seq.hit:disabled{opacity:1;cursor:default}
 #tvbody button.seq.count{background:#5a3b00;border-color:var(--orange);color:var(--orange)}
 .seqrow{display:grid;grid-template-columns:1fr 1fr 5.5rem;gap:8px}
+#updbar{display:flex;justify-content:center;padding:4px 16px}#updbar[hidden]{display:none}#updbar button{background:#238636;border-color:#2ea043;color:#fff;font-weight:600;padding:8px 14px}
+#tvbody .dpad button,.vol button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}

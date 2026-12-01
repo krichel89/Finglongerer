@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.39.0
+- Update-Prüfung läuft beim Start still im Hintergrund; gibt es eine neuere Version, erscheint oben eine grüne Leiste, die direkt die APK lädt.
+- Gehaltene Taste wiederholt sich, erst langsam, dann schneller: Pfeiltasten am Fernseher und Lautstärke −/+ der Boxen und Gruppen (kurzes Antippen wie bisher einmal).
+
 ## 0.38.0
 - „An“ und „Aus“: Ist der Zustand erreicht (Steckdose an bzw. aus), wird die Taste ausgefüllt – „An“ grün, „Aus“ rot mit weißer Schrift – und gesperrt. Während eine Folge läuft, bleibt sie zum Abbrechen bedienbar.
 - Update-Prüfung in den Einstellungen („Nach Update suchen“): vergleicht mit dem neuesten GitHub-Release; bei einer neueren Version lädt die Taste direkt die APK herunter.

@@ -1029,25 +1029,64 @@ $('#dlg').addEventListener('close', haSync);
 window.addEventListener('resize', haSync);
 buildTv(); applyTabs();
 
+// Gehaltene Taste wiederholt sich: erst langsam, dann schneller (Pfeiltasten am Fernseher, Lautstärke −/+ der Boxen)
+const REP_SEL = '#tvbody [data-tvkey="19"], #tvbody [data-tvkey="20"], #tvbody [data-tvkey="21"], #tvbody [data-tvkey="22"], [data-act="up"], [data-act="down"], [data-act="gup"], [data-act="gdown"]';
+const REP_STEPS = [400, 320, 260, 210, 170, 140, 120];
+let repHold = null, repSwallow = null;
+document.addEventListener('pointerdown', ev => {
+  const b = ev.target.closest && ev.target.closest(REP_SEL); if (!b || b.disabled || ev.button > 0) return;
+  const h = {b, timer: 0, n: 0, busy: false, started: false}; repHold = h;
+  const fire = () => {
+    if (repHold !== h) return;
+    if (b.dataset.tvkey) {
+      if (!h.busy) { h.busy = true; STNative.tick(); STNative.tv.key(tvLoad().ip, +b.dataset.tvkey).catch(e => toast(e.message, true)).finally(() => { h.busy = false; }); }
+    } else {   // Box-Lautstärke: Taste wird nach jeder Antwort neu gezeichnet bzw. kurz gesperrt – dann diesen Takt auslassen
+      const cur = b.isConnected ? b : (b.dataset.i != null ? document.querySelector('[data-act="' + b.dataset.act + '"][data-i="' + b.dataset.i + '"]') : null);
+      if (!cur) { repHold = null; return; }
+      if (!cur.disabled) cur.click();
+    }
+    h.timer = setTimeout(fire, REP_STEPS[Math.min(++h.n, REP_STEPS.length - 1)]);
+  };
+  h.timer = setTimeout(() => { h.started = true; fire(); }, 450);
+}, true);
+const repEnd = () => { const h = repHold; if (!h) return; repHold = null; clearTimeout(h.timer); if (h.started) { repSwallow = h.b; setTimeout(() => { repSwallow = null; }, 400); } };
+['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, repEnd, true));
+document.addEventListener('click', ev => {    // das Loslassen nach einer Wiederholung ist kein weiterer Druck
+  if (repSwallow && ev.isTrusted && ev.target.closest && ev.target.closest(REP_SEL) === repSwallow) { ev.stopImmediatePropagation(); ev.preventDefault(); repSwallow = null; }
+}, true);
+document.addEventListener('contextmenu', ev => { if (ev.target.closest && ev.target.closest(REP_SEL)) ev.preventDefault(); }, true);
 // Kurzes Antippen-Feedback für alle Tasten (nicht für Regler, Auswahl- und Eingabefelder)
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('button:not([data-tvskip])'); if (b && !b.disabled) STNative.tick(); }, true);
 document.addEventListener('pointerdown', ev => { const b = ev.target.closest && ev.target.closest('button[data-tvskip]'); if (b && !b.disabled) STNative.tick(); }, true);
-// Update-Prüfung: neuestes Release auf GitHub; bei neuerer Version führt die Taste direkt zum Download der APK
+// Update-Prüfung: neuestes Release auf GitHub; bei neuerer Version führt die Taste direkt zum Download der APK.
+// Läuft beim Start still im Hintergrund (Leiste oben) und von Hand in den Einstellungen.
 const REPO = 'krichel89/Finglongerer';
 const verNum = v => String(v).replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
 const verNewer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function updFetch() {   // {ver, url}; url '' = keine APK; null = aktuell
+  const j = await STNative.getJson('https://api.github.com/repos/' + REPO + '/releases/latest');
+  const tag = String(j.tag_name || '');
+  if (!tag || !verNewer(tag, window.APP_VERSION || '0')) return null;
+  const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name) && String(a.browser_download_url).startsWith('https://github.com/' + REPO + '/'));
+  return {ver: tag.replace(/^v/i, ''), url: apk ? apk.browser_download_url : ''};
+}
 let updUrl = '';
 $('#upd').addEventListener('click', async () => {
   const b = $('#upd'), out = $('#upd-res');
   if (updUrl) { location.href = updUrl; return; }
   b.disabled = true; out.textContent = t('upd.checking');
   try {
-    const j = await STNative.getJson('https://api.github.com/repos/' + REPO + '/releases/latest');
-    const tag = String(j.tag_name || '');
-    const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name) && String(a.browser_download_url).startsWith('https://github.com/' + REPO + '/'));
-    if (!tag || !verNewer(tag, window.APP_VERSION || '0')) { out.textContent = t('upd.current', window.APP_VERSION || '?'); }
-    else if (!apk) { out.textContent = t('upd.noApk', tag.replace(/^v/i, '')); }
-    else { updUrl = apk.browser_download_url; b.textContent = t('upd.get', tag.replace(/^v/i, '')); out.textContent = t('upd.new', tag.replace(/^v/i, ''), window.APP_VERSION || '?'); }
+    const u = await updFetch();
+    if (!u) out.textContent = t('upd.current', window.APP_VERSION || '?');
+    else if (!u.url) out.textContent = t('upd.noApk', u.ver);
+    else { updUrl = u.url; b.textContent = t('upd.get', u.ver); out.textContent = t('upd.new', u.ver, window.APP_VERSION || '?'); }
   } catch (e) { out.textContent = t('upd.fail', e.message); }
   finally { b.disabled = false; }
 });
+$('#updgo').addEventListener('click', () => { if ($('#updgo').dataset.url) location.href = $('#updgo').dataset.url; });
+setTimeout(async () => {   // beim Start: still prüfen, Fehler (offline usw.) bleiben unbemerkt
+  try {
+    const u = await updFetch();
+    if (u && u.url) { const g = $('#updgo'); g.dataset.url = u.url; g.textContent = t('upd.bar', u.ver); $('#updbar').hidden = false; }
+  } catch (e) { /* kein Netz */ }
+}, 2500);
