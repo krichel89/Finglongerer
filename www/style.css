@@ -170,7 +170,7 @@ html.ha main{padding-bottom:0}
 
 #tvbody button.plugoff{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--dim)}#tvbody button.plugoff.pon{color:#fff;background:#238636;border-color:#2ea043}#tvbody button.plugoff.poff{color:#3fb950}#tvbody button.plugoff svg{margin:0}#tvbody button.plugoff .ptxt{font-size:.9rem}
 
-#tvbody button.seq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--dim)}#tvbody button.seq svg{margin:0}#tvbody button.seq .ptxt{font-size:.9rem}
+#tvbody button.seq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--dim)}#tvbody button.seq svg{margin:0}#tvbody button.seq .ptxt{font-size:.9rem;font-weight:700}
 #tvbody button.seq.on{color:#3fb950}#tvbody button.seq.off{color:var(--bad)}
 #tvbody button.seq.on.hit{color:#fff;background:#238636;border-color:#2ea043}#tvbody button.seq.off.hit{color:#fff;background:#da3633;border-color:#f85149}
 #tvbody button.seq.hit:disabled{opacity:1;cursor:default}

@@ -1055,6 +1055,21 @@ document.addEventListener('click', ev => {    // das Loslassen nach einer Wieder
   if (repSwallow && ev.isTrusted && ev.target.closest && ev.target.closest(REP_SEL) === repSwallow) { ev.stopImmediatePropagation(); ev.preventDefault(); repSwallow = null; }
 }, true);
 document.addEventListener('contextmenu', ev => { if (ev.target.closest && ev.target.closest(REP_SEL)) ev.preventDefault(); }, true);
+// Lautstärketasten des Handys regeln die aufgeklappte Box bzw. Gruppe (nur bei geöffneter App; Schritt wie die −/+-Tasten)
+const volCard = () => { const b = document.querySelector('#groups .card.entry .ebody'); return b ? b.closest('.card.entry') : null; };
+const volActive = () => ui.tab === 'bose' && !ui.sort && !$('#dlg').open && !document.hidden && !!volCard();
+function volSync() { try { if (window.STDevice && window.STDevice.volKeys) window.STDevice.volKeys(volActive()); } catch (e) { /* kein Android */ } }
+let volLast = 0;
+window.STVolKey = dir => {
+  if (!volActive()) return;
+  const now = Date.now(); if (now - volLast < 120) return; volLast = now;
+  const c = volCard(), g = !!c.dataset.gid;
+  const b = c.querySelector('[data-act="' + (g ? (dir > 0 ? 'gup' : 'gdown') : (dir > 0 ? 'up' : 'down')) + '"]');
+  if (b && !b.disabled) b.click();
+};
+setInterval(volSync, 700);
+document.addEventListener('visibilitychange', volSync);
+document.addEventListener('click', () => setTimeout(volSync, 50), true);
 // Kurzes Antippen-Feedback für alle Tasten (nicht für Regler, Auswahl- und Eingabefelder)
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('button:not([data-tvskip])'); if (b && !b.disabled) STNative.tick(); }, true);
 document.addEventListener('pointerdown', ev => { const b = ev.target.closest && ev.target.closest('button[data-tvskip]'); if (b && !b.disabled) STNative.tick(); }, true);

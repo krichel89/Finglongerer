@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.40.0
+- Lautstärketasten des Handys regeln die aufgeklappte Box bzw. Gruppe (Schritt 3 wie −/+; gehalten wiederholt sich). Gilt nur bei geöffneter App im Bose-Reiter; ist keine Box aufgeklappt oder sind die Einstellungen offen, bleibt die Handylautstärke.
+- Beschriftung der Tasten „An“ und „Aus“ jetzt fett.
+
 ## 0.39.0
 - Update-Prüfung läuft beim Start still im Hintergrund; gibt es eine neuere Version, erscheint oben eine grüne Leiste, die direkt die APK lädt.
 - Gehaltene Taste wiederholt sich, erst langsam, dann schneller: Pfeiltasten am Fernseher und Lautstärke −/+ der Boxen und Gruppen (kurzes Antippen wie bisher einmal).

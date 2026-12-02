@@ -90,8 +90,32 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private volatile boolean volKeys = false;
+
+    /** Lautstärketasten: bei geöffneter App und aufgeklappter Box regeln sie diese Box (Tastenwiederholung des Systems wiederholt mit). */
+    @Override
+    public boolean onKeyDown(int keyCode, android.view.KeyEvent ev) {
+        if (volKeys && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            final int d = keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1;
+            final android.webkit.WebView w = getBridge().getWebView();
+            w.post(() -> w.evaluateJavascript("window.STVolKey&&window.STVolKey(" + d + ")", null));
+            return true;
+        }
+        return super.onKeyDown(keyCode, ev);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, android.view.KeyEvent ev) {
+        if (volKeys && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) return true;
+        return super.onKeyUp(keyCode, ev);
+    }
+
     /** Meldet der Oberfläche, ob die App auf einem Fernseher (Google TV / Android TV) läuft: window.STDevice.isTv(). */
     public class DeviceBridge {
+        /** Die Oberfläche meldet, ob die Lautstärketasten des Handys gerade die aufgeklappte Box regeln sollen. */
+        @JavascriptInterface
+        public void volKeys(boolean on) { volKeys = on; }
+
         /** Kurzes Antippen-Feedback (Vibration nach der Systemeinstellung "Touch-Feedback"). */
         @JavascriptInterface
         public void tick() {
