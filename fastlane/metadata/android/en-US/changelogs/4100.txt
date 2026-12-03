@@ -1,0 +1,1 @@
+Preparation for F-Droid: the unused Google Services plugin was removed from the build, store texts were added, and the app's own update check can be switched off for the F-Droid build (updates then come through F-Droid).

@@ -1,0 +1,22 @@
+Fernbedienung für Bose-SoundTouch-Boxen (mit SoundTouch Reborn), für Google TV / Android TV und ein Home-Assistant-Dashboard in einer App. Ohne Server: Die App spricht deine Geräte direkt im WLAN an. Keine Konten, keine Statistik.
+
+<b>Bose SoundTouch</b>
+• Pro Box oder Gruppe: AUX, Bluetooth, Aus, Lautstärke mit Obergrenze, Sendertasten 1-6 (7-12 mit STR-Agent); langer Druck speichert das Laufende
+• Gruppen beliebiger Größe (Multiroom-Zonen); bei genau zwei Boxen zusätzlich Balance und Stereopaar
+• Laufender Titel, Interpret, Album, Sender und Cover; Play/Pause/Zurück/Weiter
+• Laufende Musik auf eine andere Box oder Gruppe umziehen oder Boxen dazunehmen
+• Optional Music Assistant (Token nötig)
+• Beliebige Stream-URL abspielen (auch über „Teilen“)
+• Automatische Suche nach Boxen und Music Assistant im Netz
+
+<b>Google TV / Android TV</b>
+• Steuert den Fernseher direkt vom Handy, auf dem Fernseher wird nichts installiert
+• Automatische Suche, Kopplung per Code auf dem Fernseher, Pfeiltasten, Home/Zurück/Menü, Lautstärke, Sprachsuche und Texteingabe
+• Programmierbare Tasten „An“ und „Aus“, die eine Steckdose schalten und den Fernseher wecken oder herunterfahren können
+
+<b>Home Assistant</b>
+• Dein Home-Assistant-Dashboard in der App, auf Wunsch ohne Kopfzeile und Seitenleiste
+
+Die App läuft auch auf Google TV / Android TV selbst und lässt sich mit der Fernbedienung bedienen. Sprachen: Deutsch und Englisch. Einstellungen lassen sich exportieren und importieren.
+
+Datenschutz: Alles bleibt auf dem Handy und im Heimnetz. Boxen und Fernseher akzeptieren nur private Netzwerkadressen; die Home-Assistant-Adresse ist die, die du einträgst. Das Mikrofon wird nur für die Sprachsuche am Fernseher gebraucht.

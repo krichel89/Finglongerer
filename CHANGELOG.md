@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.0
+- Vorbereitung für F-Droid: Das nie genutzte Google-Services-Plugin ist aus den Gradle-Dateien entfernt; Beschreibungen und Änderungshinweise für den Store unter `fastlane/metadata/android/` (Deutsch und Englisch).
+- Schalter `window.APP_UPDATES` in `www/version.js`: `false` blendet die eigene Update-Prüfung aus (der F-Droid-Build setzt ihn so, Updates kommen dann über F-Droid). Für normale Builds bleibt er `true`.
+
 ## 0.40.0
 - Lautstärketasten des Handys regeln die aufgeklappte Box bzw. Gruppe (Schritt 3 wie −/+; gehalten wiederholt sich). Gilt nur bei geöffneter App im Bose-Reiter; ist keine Box aufgeklappt oder sind die Einstellungen offen, bleibt die Handylautstärke.
 - Beschriftung der Tasten „An“ und „Aus“ jetzt fett.

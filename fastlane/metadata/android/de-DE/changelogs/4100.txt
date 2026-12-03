@@ -1,0 +1,1 @@
+Vorbereitung für F-Droid: Das ungenutzte Google-Services-Plugin ist aus dem Build entfernt, Store-Texte sind dabei, und die eigene Update-Prüfung lässt sich für den F-Droid-Build abschalten (Updates kommen dann über F-Droid).

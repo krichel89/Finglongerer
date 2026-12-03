@@ -1085,6 +1085,8 @@ async function updFetch() {   // {ver, url}; url '' = keine APK; null = aktuell
   const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name) && String(a.browser_download_url).startsWith('https://github.com/' + REPO + '/'));
   return {ver: tag.replace(/^v/i, ''), url: apk ? apk.browser_download_url : ''};
 }
+const UPDATES_ON = window.APP_UPDATES !== false;
+if (!UPDATES_ON) { $('#upd').hidden = true; $('#upd-res').hidden = true; }
 let updUrl = '';
 $('#upd').addEventListener('click', async () => {
   const b = $('#upd'), out = $('#upd-res');
@@ -1099,7 +1101,7 @@ $('#upd').addEventListener('click', async () => {
   finally { b.disabled = false; }
 });
 $('#updgo').addEventListener('click', () => { if ($('#updgo').dataset.url) location.href = $('#updgo').dataset.url; });
-setTimeout(async () => {   // beim Start: still prüfen, Fehler (offline usw.) bleiben unbemerkt
+if (UPDATES_ON) setTimeout(async () => {   // beim Start: still prüfen, Fehler (offline usw.) bleiben unbemerkt
   try {
     const u = await updFetch();
     if (u && u.url) { const g = $('#updgo'); g.dataset.url = u.url; g.textContent = t('upd.bar', u.ver); $('#updbar').hidden = false; }

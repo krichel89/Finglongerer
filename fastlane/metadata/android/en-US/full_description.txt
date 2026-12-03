@@ -1,0 +1,22 @@
+Remote control for Bose SoundTouch speakers (running SoundTouch Reborn), for Google TV / Android TV and a Home Assistant dashboard in one app. No server needed: the app talks to your devices directly over your home Wi-Fi. No accounts, no analytics.
+
+<b>Bose SoundTouch</b>
+• Per speaker or group: AUX, Bluetooth, off, volume with a maximum limit, presets 1-6 (7-12 with the STR agent); a long press saves what is playing
+• Groups of any size (multiroom zones); with exactly two speakers also balance and stereo pair
+• Now playing: title, artist, album, station and cover; play/pause/previous/next
+• Move running music to another speaker or group, or add speakers to it
+• Optional Music Assistant integration (token needed)
+• Play any stream URL (also via Android "Share")
+• Automatic search for speakers and Music Assistant on your network
+
+<b>Google TV / Android TV</b>
+• Controls the TV directly from the phone, nothing to install on the TV
+• Automatic search, pairing with a code shown on the TV, direction keys, home/back/menu, volume, voice search and text input
+• Programmable "On" and "Off" keys that can switch a smart plug and wake or shut down the TV
+
+<b>Home Assistant</b>
+• Your Home Assistant dashboard inside the app, optionally without header and sidebar
+
+The app also runs on Google TV / Android TV itself and can be used with a remote control. Languages: English and German. Settings can be exported and imported.
+
+Privacy: everything stays on your phone and in your home network. Speakers and the TV accept only private network addresses; the Home Assistant address is whatever you enter. The microphone permission is only used for voice search on the TV.
