@@ -293,6 +293,17 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) { return "ERR"; }
         }
 
+        /** Letzte Texteingabe-Nachrichten des Fernsehers (Diagnose). */
+        @JavascriptInterface
+        public String imeLog() { return TvRemote.logText(); }
+
+        /** Taste drücken und loslassen wie eine Tastatur (z. B. Rücktaste). */
+        @JavascriptInterface
+        public String keyPress(String ip, int code) {
+            if (!lan(ip)) return "ERR:ip";
+            try { remote().keyPress(ip, code); return "ok"; } catch (Exception e) { return fail(e); }
+        }
+
         /** Eingabefeld am Fernseher prüfen (ggf. neu verbinden); "ok" oder "nofield:<Meldungsnummern>". */
         @JavascriptInterface
         public String kbProbe(String ip) {

@@ -4,6 +4,11 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.40.1
+- Gruppen-Lautstärke (Stereo/Gruppen): Der Regler wird bei −/+ und den Lautstärketasten sofort nachgeführt; vorher rechnete jeder Druck vom alten Stand, wodurch die Richtung nicht immer stimmte.
+- Rücktaste am Fernseher wird wie auf einer Tastatur gedrückt und losgelassen (Versuch, ungetestet).
+- Einstellungen → Google TV: „Tastatur-Diagnose anzeigen“ zeigt die letzten Texteingabe-Nachrichten des Fernsehers zur Fehlersuche.
+
 ## 0.40.0
 - Lautstärketasten des Handys regeln die aufgeklappte Box bzw. Gruppe (Schritt 3 wie −/+; gehalten wiederholt sich). Gilt nur bei geöffneter App im Bose-Reiter; ist keine Box aufgeklappt oder sind die Einstellungen offen, bleibt die Handylautstärke.
 - Beschriftung der Tasten „An“ und „Aus“ jetzt fett.

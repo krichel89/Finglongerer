@@ -30,6 +30,20 @@ final class TvRemote {
     static final int FEATURES = 1 | 2 | 4 | 8 | 32 | 64 | 512;   // 4 = IME (Texteingabe), 8 = Sprache
     static final int DIRECTION_SHORT = 3;
 
+    /** Diagnose der Texteingabe: letzte Nachrichten (empfangen "<" / gesendet ">") als Hexwerte. */
+    private static final java.util.List<String> LOG = new java.util.ArrayList<String>();
+    static synchronized void log(String dir, int type, byte[] d) {
+        StringBuilder b = new StringBuilder(dir).append(type).append(' ');
+        if (d != null) for (int i = 0; i < d.length && i < 120; i++) b.append(String.format("%02x", d[i] & 0xff));
+        LOG.add(b.toString());
+        while (LOG.size() > 24) LOG.remove(0);
+    }
+    static synchronized String logText() {
+        StringBuilder b = new StringBuilder();
+        for (String l : LOG) b.append(l).append('\n');
+        return b.toString();
+    }
+
     private final SSLSocketFactory factory;
     private final RSAPublicKey clientKey;
     private final int pairPort, remotePort;
@@ -334,6 +348,7 @@ final class TvRemote {
                     while (!closed) {
                         P p = P.parse(readFrame(in));
                         seen.addAll(p.bytes.keySet()); seen.addAll(p.ints.keySet());
+                        for (int ty : new int[]{20, 21, 22}) if (p.bytes.containsKey(ty)) log("<", ty, p.bytes.get(ty));
                         if (p.bytes.containsKey(1)) {                       // remote_configure: unsere Funktionen melden
                             P cfg = P.parse(p.bytes.get(1));
                             Long code1 = cfg.ints.get(1);
@@ -460,8 +475,17 @@ final class TvRemote {
     synchronized boolean text(String ip, String text) throws IOException {
         Conn c = ensure(ip);
         if (c.imeCounter == 0 && c.imeFieldCounter == 0 && !c.seen.contains(20)) return false;   // der Fernseher kennt keine Texteingabe
-        sendTo(ip, textEdit(c.imeCounter, c.imeFieldCounter, text == null ? "" : text));
+        byte[] ed = textEdit(c.imeCounter, c.imeFieldCounter, text == null ? "" : text);
+        log(">", 21, ed);
+        sendTo(ip, ed);
         return true;
+    }
+
+    /** Taste wie eine Tastatur: erst drücken, kurz warten, dann loslassen (statt eines einzelnen Kurzdrucks). */
+    void keyPress(String ip, int code) throws IOException {
+        sendTo(ip, keyInject(code, 1));
+        try { Thread.sleep(40); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        sendTo(ip, keyInject(code, 2));
     }
 
     void keyDir(String ip, int code, int direction) throws IOException {

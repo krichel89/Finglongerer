@@ -410,7 +410,9 @@ document.addEventListener('click', async ev => {
   else if (a === 'gpwr') { const on = pred('g:' + gid + ':on'); act('/api/group', {gid, action: on ? 'off' : 'on'}, null, on ? ['g:' + gid + ':off'] : ['g:' + gid + ':on']); }
   else if (a === 'gup' || a === 'gdown') {
     const v = card.querySelector('[data-role=gvol]');
-    gSend(card, Math.max(0, Math.min(+v.max, +v.value + (a === 'gup' ? 3 : -3))));
+    const nv = Math.max(0, Math.min(+v.max, +v.value + (a === 'gup' ? 3 : -3)));
+    v.value = nv; const lbl = v.parentElement.querySelector('.v'); if (lbl) lbl.textContent = volText(v.value, v.max);   // Regler sofort nachführen, sonst rechnet der nächste Druck vom alten Stand
+    gSend(card, nv);
   } else if (a === 'gpair') { balRead[gid] = false; act('/api/group', {gid, action: 'pair'}, null, ['g:' + gid + ':pair']); }
   else if (a === 'gpairtoggle') { balRead[gid] = false; const on = pred('g:' + gid + ':pair'); act('/api/group', {gid, action: on ? 'unpair' : 'pair'}, null, on ? [] : ['g:' + gid + ':pair']); }
 });
@@ -811,7 +813,7 @@ const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
   const ip = tvLoad().ip, prev = tvText.sent;
   let cp = 0; while (cp < prev.length && cp < v.length && prev[cp] === v[cp]) cp++;
-  for (let n = prev.length - cp; n > 0; n--) await STNative.tv.key(ip, 67);
+  for (let n = prev.length - cp; n > 0; n--) await STNative.tv.keyPress(ip, 67);
   tvText.sent = v.slice(0, cp);
   const add = v.slice(cp);
   if (add) {
@@ -1086,6 +1088,10 @@ async function updFetch() {   // {ver, url}; url '' = keine APK; null = aktuell
   return {ver: tag.replace(/^v/i, ''), url: apk ? apk.browser_download_url : ''};
 }
 let updUrl = '';
+$('#kbdiag').addEventListener('click', async () => {
+  const out = $('#kbdiag-res'); out.hidden = false; out.value = '…';
+  try { out.value = String(await STNative.tv.imeLog()); out.focus(); out.select(); } catch (e) { out.value = e.message; }
+});
 $('#upd').addEventListener('click', async () => {
   const b = $('#upd'), out = $('#upd-res');
   if (updUrl) { location.href = updUrl; return; }

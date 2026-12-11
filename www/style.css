@@ -178,3 +178,4 @@ html.ha main{padding-bottom:0}
 .seqrow{display:grid;grid-template-columns:1fr 1fr 5.5rem;gap:8px}
 #updbar{display:flex;justify-content:center;padding:4px 16px}#updbar[hidden]{display:none}#updbar button{background:#238636;border-color:#2ea043;color:#fff;font-weight:600;padding:8px 14px}
 #tvbody .dpad button,.vol button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#kbdiag-res{width:100%;font-family:monospace;font-size:.7rem}
