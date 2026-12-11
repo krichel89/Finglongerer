@@ -16,6 +16,22 @@ function applyStatic() {
 applyStatic();
 let cfg = {speakers: [], groups: []}, state = [], dragging = false, inflight = 0, cfgSig = '', lastRefresh = 0;
 const pending = {};            // Knopf-Schlüssel -> Ablaufzeit (Infinity solange der Befehl läuft)
+// Virtuelle Balance (Gruppe ohne Stereopaar): gleiche Rechnung wie core.js doDuo; damit lassen sich Gesamtlautstärke und Balance
+// aus den Boxen zurücklesen, ohne dass sie "wandern" (Zugewandte Seite wird bis zum Max etwas lauter, abgewandte leiser).
+const duoCache = {};   // pro Gruppe: zuletzt gesendete Gesamtlautstärke und Balance
+const duoVols = (M, B, cL, cR) => {
+  const side = (toward, away, c) => Math.round(away ? M * (1 - away / 100) : Math.min(c, M * (1 + toward / 200)));
+  return [side(Math.max(0, -B), Math.max(0, B), cL), side(Math.max(0, B), Math.max(0, -B), cR)];
+};
+function duoDerive(vl, vr, cL, cR) {
+  const lo = Math.min(vl, vr), hi = Math.max(vl, vr);
+  if (lo === hi) return {m: lo, b: 0};
+  const hiCap = vl < vr ? cR : cL;
+  let m, b;
+  if (hi < hiCap) { const x = (hi - lo) / 1.5; m = lo + x; b = Math.round(100 * x / m / 5) * 5; }   // zugewandte Seite nicht begrenzt: genau umkehrbar
+  else { m = hi; b = Math.round((1 - lo / hi) * 20) * 5; }                                          // begrenzt: nicht eindeutig, Näherung
+  return {m: Math.round(m), b: vl < vr ? b : -b};
+}
 const balCache = {}, balRead = {}; // pro Gruppe: letzte bekannte Stereopaar-Balance / schon gelesen?
 const newId = () => Math.random().toString(36).slice(2, 8);
 
@@ -221,7 +237,12 @@ function groupBody(g, ekey) {
   const cap = Math.min(...S.map(s => s.max));
   const vols = S.map(s => (typeof s.volume === 'number' ? s.volume : 0));
   const paired = n === 2 && !!(S[0].group && S[0].group.paired);
-  const m = paired ? vols[0] : Math.max(...vols);
+  let m = paired ? vols[0] : Math.max(...vols), duoB = 0;
+  if (n === 2 && !paired) {
+    const cL = S[0].max, cR = S[1].max, c = duoCache[g.id];
+    if (c && duoVols(c.m, c.b, cL, cR).every((v, i) => Math.abs(v - vols[i]) <= 3)) { m = c.m; duoB = c.b; }   // Boxen stehen wie zuletzt gesendet: Regler behalten
+    else { const d = duoDerive(vols[0], vols[1], cL, cR); m = d.m; duoB = d.b; }
+  }
   const sub = S.map(s => s.name).join(' · ');
   const kids = [
     el('div', {class: 'head'}, el('div', {class: 'sub', text: sub})),
@@ -234,11 +255,8 @@ function groupBody(g, ekey) {
       el('span', {class: 'v', text: volText(m, cap)}))];
   if (n === 2) {
     let b = 0;
-    if (!paired) {
-      const [vl, vr] = vols;
-      if (vl < vr) b = Math.round((1 - vl / vr) * 20) * 5; else if (vr < vl) b = -Math.round((1 - vr / vl) * 20) * 5;
-      balRead[g.id] = false;
-    } else b = balCache[g.id] || 0;
+    if (!paired) { b = duoB; balRead[g.id] = false; }
+    else b = balCache[g.id] || 0;
     kids.push(
       el('div', {class: 'vol bal'}, el('span', {class: 'side', text: 'L'}),
         el('input', {type: 'range', min: -100, max: 100, step: 5, value: b, 'data-role': 'gbal'}),
@@ -335,7 +353,8 @@ function gSend(card, volOverride) {
   const gid = card.dataset.gid;
   const vol = card.querySelector('[data-role=gvol]'), bal = card.querySelector('[data-role=gbal]');
   const balance = bal ? +bal.value : 0; balCache[gid] = balance;
-  return act('/api/group', {gid, action: 'volume', master: volOverride === undefined ? +vol.value : volOverride, balance});
+  const master = volOverride === undefined ? +vol.value : volOverride; duoCache[gid] = {m: master, b: balance};
+  return act('/api/group', {gid, action: 'volume', master, balance});
 }
 // Langer Druck auf eine Sendertaste: speichert, was gerade läuft
 let holdTimer = null, held = false;

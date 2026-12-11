@@ -4,6 +4,9 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.40.2
+- Gruppen ohne Stereopaar: Gesamtlautstärke und Balance werden jetzt umkehrbar aus den Boxen zurückgelesen (gleiche Rechnung wie beim Senden) und nach dem Senden nicht mehr neu geschätzt. Vorher las die App die lautere Box als Gesamtlautstärke, wodurch − die Box lauter machen und die Balance springen konnte.
+
 ## 0.40.1
 - Gruppen-Lautstärke (Stereo/Gruppen): Der Regler wird bei −/+ und den Lautstärketasten sofort nachgeführt; vorher rechnete jeder Druck vom alten Stand, wodurch die Richtung nicht immer stimmte.
 - Rücktaste am Fernseher wird wie auf einer Tastatur gedrückt und losgelassen (Versuch, ungetestet).
