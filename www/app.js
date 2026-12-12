@@ -37,11 +37,11 @@ const newId = () => Math.random().toString(36).slice(2, 8);
 
 // ---- gemerkter Zustand der Oberfläche: Reihenfolge, aufgeklappte Einträge
 const UI_KEY = 'finglongerer.ui';
-const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null};
-try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = o.order || []; ui.open = o.open || {}; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; } } catch (e) { /* neu anfangen */ }
+const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null, kbKeys: false};
+try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = o.order || []; ui.open = o.open || {}; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; ui.kbKeys = o.kbKeys === true; } } catch (e) { /* neu anfangen */ }
 { const first = Object.keys(ui.open).find(k => /^[gb]:/.test(k) && ui.open[k]);   // alte Stände: nur einen offen lassen
   Object.keys(ui.open).forEach(k => { if (/^[gb]:/.test(k) && k !== first) ui.open[k] = false; }); }
-const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq})); } catch (e) { /* egal */ } };
+const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq, kbKeys: ui.kbKeys})); } catch (e) { /* egal */ } };
 const presetNames = {}, presetLoc = {}, presetRows = {}, presetRow2 = {};
 
 async function api(path, body) {
@@ -827,6 +827,13 @@ function kbShow() {
   span.textContent = inp.value || t('tv.kbd'); $('#tvbody .kbd').classList.toggle('typing', document.activeElement === inp);
 }
 const tvNoField = r => toast(t('tv.noField') + (r.includes(':') ? ' [' + r.split(':')[1] + ']' : ''), true);
+// Android-Tastencodes für den Tasten-Modus: a-z 29-54, 0-9 7-16, Leerzeichen 62; Umlaute werden zum Grundbuchstaben
+const keyCodeOf = ch => {
+  const c = ch.toLowerCase().replace('ä', 'a').replace('ö', 'o').replace('ü', 'u').replace('ß', 's');
+  if (c >= 'a' && c <= 'z') return 29 + c.charCodeAt(0) - 97;
+  if (c >= '0' && c <= '9') return 7 + c.charCodeAt(0) - 48;
+  return c === ' ' ? 62 : 0;
+};
 // Der Fernseher fügt den gesendeten Text an der Cursorstelle ein: nur das Neue senden, Löschen als Rücktaste (Taste 67)
 const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
@@ -835,7 +842,9 @@ const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   for (let n = prev.length - cp; n > 0; n--) await STNative.tv.keyPress(ip, 67);
   tvText.sent = v.slice(0, cp);
   const add = v.slice(cp);
-  if (add) {
+  if (add && ui.kbKeys) {                                  // Tasten-Modus (Apps ohne Eingabefeld): Zeichen als Tastendrücke senden
+    for (const ch of add) { const k = keyCodeOf(ch); if (k) { await STNative.tv.keyPress(ip, k); await new Promise(r2 => setTimeout(r2, 30)); } }
+  } else if (add) {
     const r = await STNative.tv.text(ip, add);
     if (r === 'nofield') { tvNoField(await STNative.tv.kbProbe(ip)); return; }
     await new Promise(r2 => setTimeout(r2, 80));          // dem Fernseher Zeit geben, die neuen Zähler zu melden
@@ -888,7 +897,7 @@ $('#tvbody').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.dataset.tvsettings) { $('#btn-settings').click(); return; }
   if (b.dataset.tvskip) return;      // läuft über Zeiger-Ereignisse (kurz/lang)
-  if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); STNative.tv.kbProbe(tvLoad().ip).then(r => { if (r !== 'ok') tvNoField(r); }).catch(() => { /* Meldung kommt beim Senden */ }); return; }
+  if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); (ui.kbKeys ? Promise.resolve('ok') : STNative.tv.kbProbe(tvLoad().ip)).then(r => { if (r !== 'ok') tvNoField(r); }).catch(() => { /* Meldung kommt beim Senden */ }); return; }
   const c = tvLoad();
   if (b.dataset.seq) { seqClick(b); return; }
   if (!(c.ip && c.paired)) return;
@@ -1107,6 +1116,8 @@ async function updFetch() {   // {ver, url}; url '' = keine APK; null = aktuell
   return {ver: tag.replace(/^v/i, ''), url: apk ? apk.browser_download_url : ''};
 }
 let updUrl = '';
+$('#kbkeys').checked = ui.kbKeys;
+$('#kbkeys').addEventListener('change', ev => { ui.kbKeys = ev.target.checked; saveUi(); });
 $('#kbdiag').addEventListener('click', async () => {
   const out = $('#kbdiag-res'); out.hidden = false; out.value = '…';
   try { out.value = String(await STNative.tv.imeLog()); out.focus(); out.select(); } catch (e) { out.value = e.message; }

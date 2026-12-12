@@ -4,6 +4,9 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.40.3
+- Tastatur: neuer „Tasten-Modus" (Einstellungen → Google TV) für Apps wie Jellyfin, die dem Fernseher kein Eingabefeld melden. Zeichen werden als Tastendrücke gesendet (Buchstaben, Ziffern, Leerzeichen; Umlaute als Grundbuchstabe), Löschen und Enter wie bisher.
+
 ## 0.40.2
 - Gruppen ohne Stereopaar: Gesamtlautstärke und Balance werden jetzt umkehrbar aus den Boxen zurückgelesen (gleiche Rechnung wie beim Senden) und nach dem Senden nicht mehr neu geschätzt. Vorher las die App die lautere Box als Gesamtlautstärke, wodurch − die Box lauter machen und die Balance springen konnte.
 
