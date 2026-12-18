@@ -839,11 +839,11 @@ const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
   const ip = tvLoad().ip, prev = tvText.sent;
   let cp = 0; while (cp < prev.length && cp < v.length && prev[cp] === v[cp]) cp++;
-  for (let n = prev.length - cp; n > 0; n--) await STNative.tv.keyPress(ip, 67);
+  for (let n = prev.length - cp; n > 0; n--) { if (ui.kbKeys) { await STNative.tv.keyd(ip, 67, 3); await new Promise(r2 => setTimeout(r2, 40)); } else await STNative.tv.keyPress(ip, 67); }
   tvText.sent = v.slice(0, cp);
   const add = v.slice(cp);
   if (add && ui.kbKeys) {                                  // Tasten-Modus (Apps ohne Eingabefeld): Zeichen als Tastendrücke senden
-    for (const ch of add) { const k = keyCodeOf(ch); if (k) { await STNative.tv.keyPress(ip, k); await new Promise(r2 => setTimeout(r2, 30)); } }
+    for (const ch of add) { const k = keyCodeOf(ch); if (k) { await STNative.tv.keyd(ip, k, 3); await new Promise(r2 => setTimeout(r2, 40)); } }
   } else if (add) {
     const r = await STNative.tv.text(ip, add);
     if (r === 'nofield') { tvNoField(await STNative.tv.kbProbe(ip)); return; }
@@ -853,6 +853,7 @@ const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
 }).catch(e => toast(e.message, true)); return tvText.chain; };
 $('#tvbody').addEventListener('input', ev => {
   if (ev.target.id !== 'tv-q') return;
+  const L = ev.target.value.length; try { if (ev.target.selectionStart !== L) ev.target.setSelectionRange(L, L); } catch (e) { /* egal */ }   // Schreibmarke immer ans Ende (sonst erscheint der Text rückwärts)
   kbShow(); clearTimeout(tvText.timer);
   const v = ev.target.value; tvText.timer = setTimeout(() => tvSend(v), 150);
 });
