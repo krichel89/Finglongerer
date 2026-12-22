@@ -131,7 +131,7 @@ final class TvIdentity {
         return o.toByteArray();
     }
 
-    private static byte[] readAll(File f) throws IOException {
+    static byte[] readAll(File f) throws IOException {
         try (DataInputStream in = new DataInputStream(new FileInputStream(f))) {
             byte[] b = new byte[(int) f.length()];
             in.readFully(b);
@@ -139,7 +139,7 @@ final class TvIdentity {
         }
     }
 
-    private static void writeAll(File f, byte[] b) throws IOException {
+    static void writeAll(File f, byte[] b) throws IOException {
         try (FileOutputStream o = new FileOutputStream(f)) { o.write(b); }
     }
 }

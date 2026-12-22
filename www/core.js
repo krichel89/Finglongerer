@@ -144,9 +144,10 @@
       const xml = await stGet(ip, '/info');
       return [attr(xml, 'info', 'deviceID'), tag(xml, 'name') || ''];
     }
+    // Zielwert vor Istwert: die Box blendet nach dem Stellen kurz über und meldet so lange noch die alte Ist-Lautstärke
     async function getVolume(ip) {
       const xml = await stGet(ip, '/volume');
-      const v = parseInt(tag(xml, 'actualvolume') || tag(xml, 'targetvolume') || '0', 10) || 0;
+      const v = parseInt(tag(xml, 'targetvolume') || tag(xml, 'actualvolume') || '0', 10) || 0;
       return [v, tag(xml, 'muteenabled') === 'true'];
     }
     const setVolume = (ip, v) => stPost(ip, '/volume', '<volume>' + Math.round(v) + '</volume>');
@@ -687,16 +688,18 @@
       return {mode: 'pair', balance: bal};
     }
     async function doDuo(left, right, master, balance) {
-      const capL = capFor(left, (await nowPlaying(left.ip))[0]), capR = capFor(right, (await nowPlaying(right.ip))[0]), cap = Math.min(capL, capR);
+      const [nl, nr, g] = await Promise.all([nowPlaying(left.ip), nowPlaying(right.ip), getGroup(left.ip)]);
+      const capL = capFor(left, nl[0]), capR = capFor(right, nr[0]), cap = Math.min(capL, capR);
+      const keepBal = balance === undefined || balance === null;      // Stereopaar: nur die Lautstärke ändern, Balance der Box nicht anfassen
       master = Math.max(0, Math.min(cap, parseInt(master, 10) || 0));
       balance = Math.max(-100, Math.min(100, parseInt(balance, 10) || 0));
-      const g = await getGroup(left.ip);
       if (g.paired) {
         const [ldev] = await getInfo(left.ip);
         const [rdev] = await getInfo(right.ip);
         const useRight = g.master && g.master === rdev;
         const box = useRight ? right : left, dev = useRight ? rdev : ldev;
         await setVolume(box.ip, master);
+        if (keepBal) return T('act.volume', master);
         const rng = (await getBalanceRange(box.ip)) || [-7, 7, null];
         const target = balance >= 0 ? Math.round(balance / 100 * rng[1]) : Math.round(balance / 100 * -rng[0]);
         await wsSetBalance(box.ip, dev, target);

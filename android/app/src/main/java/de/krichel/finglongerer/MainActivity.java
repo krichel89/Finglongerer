@@ -33,7 +33,12 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
-    private String shared;
+    private volatile String shared;
+
+    /** Nur Adressen des Heimnetzes (10.x, 192.168.x, 172.16-31.x). */
+    private static boolean lan(String ip) {
+        return ip != null && ip.matches("^(10\\.\\d{1,3}|192\\.168|172\\.(1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}$");
+    }
 
     /** Brücke zur Web-Oberfläche: window.STShare.take() liefert den zuletzt geteilten Text (einmalig). */
     public class ShareBridge {
@@ -76,7 +81,7 @@ public class MainActivity extends BridgeActivity {
     public class TcpBridge {
         @JavascriptInterface
         public String send(String ip, int port, String line, int timeoutMs) {
-            if (ip == null || !ip.matches("^(10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+)$")) return "ERR: keine Heimnetz-Adresse";
+            if (!lan(ip)) return "ERR: keine Heimnetz-Adresse";
             if (port != 17000 || line == null || !line.matches("^sys reboot$")) return "ERR: Befehl nicht erlaubt";
             try (Socket s = new Socket()) {
                 s.connect(new InetSocketAddress(ip, port), Math.max(500, Math.min(timeoutMs, 8000)));
@@ -159,10 +164,6 @@ public class MainActivity extends BridgeActivity {
             return "ERR:other:" + m;
         }
 
-        private boolean lan(String ip) {
-            return ip != null && ip.matches("^(10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+)$");
-        }
-
         @JavascriptInterface
         public String pairStart(String ip) {
             if (!lan(ip)) return "ERR:ip";
@@ -210,7 +211,7 @@ public class MainActivity extends BridgeActivity {
             if (voiceThread != null) return "ok";
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 77));
-                return "ERR:other:Mikrofon erlauben und dann nochmal drücken";
+                return "ERR:mic";
             }
             try {
                 final TvRemote r = remote();         // einmal holen: remote() ist synchronisiert, der Aufnahme-Thread darf die Sperre nicht brauchen
@@ -264,8 +265,8 @@ public class MainActivity extends BridgeActivity {
             try {
                 java.io.File k = new java.io.File(getFilesDir(), "tv-client.key"), c = new java.io.File(getFilesDir(), "tv-client.crt");
                 if (!k.isFile() || !c.isFile()) return "";
-                String kb = android.util.Base64.encodeToString(java.nio.file.Files.readAllBytes(k.toPath()), android.util.Base64.NO_WRAP);
-                String cb = android.util.Base64.encodeToString(java.nio.file.Files.readAllBytes(c.toPath()), android.util.Base64.NO_WRAP);
+                String kb = android.util.Base64.encodeToString(TvIdentity.readAll(k), android.util.Base64.NO_WRAP);
+                String cb = android.util.Base64.encodeToString(TvIdentity.readAll(c), android.util.Base64.NO_WRAP);
                 return "{\"key\":\"" + kb + "\",\"crt\":\"" + cb + "\"}";
             } catch (Exception e) { return ""; }
         }
@@ -275,22 +276,25 @@ public class MainActivity extends BridgeActivity {
         public synchronized String identityImport(String json) {
             if (json == null || json.length() > 20000) return "ERR";
             java.io.File k = new java.io.File(getFilesDir(), "tv-client.key"), c = new java.io.File(getFilesDir(), "tv-client.crt");
+            java.io.File dir = new java.io.File(getCacheDir(), "tvid-check");
             try {
                 java.util.regex.Matcher mk = java.util.regex.Pattern.compile("\"key\"\\s*:\\s*\"([A-Za-z0-9+/=]+)\"").matcher(json);
                 java.util.regex.Matcher mc = java.util.regex.Pattern.compile("\"crt\"\\s*:\\s*\"([A-Za-z0-9+/=]+)\"").matcher(json);
                 if (!mk.find() || !mc.find()) return "ERR";
                 byte[] kb = android.util.Base64.decode(mk.group(1), android.util.Base64.DEFAULT), cb = android.util.Base64.decode(mc.group(1), android.util.Base64.DEFAULT);
-                java.io.File dir = new java.io.File(getCacheDir(), "tvid-check");
                 dir.mkdirs();
-                java.nio.file.Files.write(new java.io.File(dir, "tv-client.key").toPath(), kb);
-                java.nio.file.Files.write(new java.io.File(dir, "tv-client.crt").toPath(), cb);
-                TvIdentity.load(dir);                       // prüft, ob beide Dateien zusammen lesbar sind
-                new java.io.File(dir, "tv-client.key").delete(); new java.io.File(dir, "tv-client.crt").delete(); dir.delete();
-                java.nio.file.Files.write(k.toPath(), kb);
-                java.nio.file.Files.write(c.toPath(), cb);
+                TvIdentity.writeAll(new java.io.File(dir, "tv-client.key"), kb);
+                TvIdentity.writeAll(new java.io.File(dir, "tv-client.crt"), cb);
+                TvIdentity.load(dir);
+                // load() legt bei unbrauchbaren Dateien stillschweigend neue an: nur übernehmen, wenn sie unverändert sind
+                if (!java.util.Arrays.equals(kb, TvIdentity.readAll(new java.io.File(dir, "tv-client.key")))) return "ERR";
+                TvIdentity.writeAll(k, kb);
+                TvIdentity.writeAll(c, cb);
+                if (remote != null) remote.disconnect();
                 remote = null;                              // beim nächsten Zugriff mit der neuen Identität verbinden
                 return "ok";
             } catch (Exception e) { return "ERR"; }
+            finally { TvIdentity.delete(dir); dir.delete(); }      // privater Schlüssel darf nicht im Zwischenspeicher liegen bleiben
         }
 
         /** Letzte Texteingabe-Nachrichten des Fernsehers (Diagnose). */
@@ -301,6 +305,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String keyPress(String ip, int code) {
             if (!lan(ip)) return "ERR:ip";
+            if (code < 1 || code > 400) return "ERR:other:Taste";
             try { remote().keyPress(ip, code); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
@@ -363,7 +368,7 @@ public class MainActivity extends BridgeActivity {
         private volatile boolean shown;
         private boolean cleanOn;
         /** Blendet in der Home-Assistant-Oberfläche Seitenleiste und obere Leiste aus (Stile in die offenen Shadow-Roots). */
-        private static final String CLEAN_JS = "(function(){if(window.__fglClean)return;window.__fglClean=true;var css={main:\":host{--mdc-drawer-width:0px!important}ha-sidebar{display:none!important}\",root:\":host{--header-height:0px!important}.header,.toolbar{display:none!important}#view{min-height:100vh!important;padding-top:0!important}\"};function add(r,k){if(!r||r.querySelector('style[data-fgl=\"'+k+'\"]'))return;var s=document.createElement(\"style\");s.setAttribute(\"data-fgl\",k);s.textContent=css[k];r.appendChild(s)}function sr(e){return e&&e.shadowRoot}function tick(){var h=document.querySelector(\"home-assistant\"),m=sr(h)&&sr(h).querySelector(\"home-assistant-main\"),ms=sr(m);if(!ms)return;add(ms,\"main\");var p=ms.querySelector(\"ha-panel-lovelace\"),ps=sr(p),r=ps&&ps.querySelector(\"hui-root\");add(sr(r),\"root\")}tick();setInterval(tick,700)})();";
+        private static final String CLEAN_JS = "(function(){if(window.__fglClean)return;window.__fglClean=true;var css={main:\":host{--mdc-drawer-width:0px!important}ha-sidebar{display:none!important}\",root:\":host{--header-height:0px!important}.header,.toolbar{display:none!important}#view{min-height:100vh!important;padding-top:0!important}\"};function add(r,k){if(!r||r.querySelector('style[data-fgl=\"'+k+'\"]'))return;var s=document.createElement(\"style\");s.setAttribute(\"data-fgl\",k);s.textContent=css[k];r.appendChild(s)}function sr(e){return e&&e.shadowRoot}function tick(){if(document.hidden)return;var h=document.querySelector(\"home-assistant\"),m=sr(h)&&sr(h).querySelector(\"home-assistant-main\"),ms=sr(m);if(!ms)return;add(ms,\"main\");var p=ms.querySelector(\"ha-panel-lovelace\"),ps=sr(p),r=ps&&ps.querySelector(\"hui-root\");add(sr(r),\"root\")}tick();setInterval(tick,700)})();";
 
         private boolean valid(String url) {
             return url != null && url.length() < 300 && url.matches("^https?://[^\\s/$.?#][^\\s]*$");
@@ -389,6 +394,7 @@ public class MainActivity extends BridgeActivity {
                     web.loadUrl(url);
                 }
                 web.setVisibility(View.VISIBLE);
+                web.onResume();
                 shown = true;
             });
             return "ok";
@@ -397,7 +403,13 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void hide() {
             shown = false;
-            runOnUiThread(() -> { if (web != null) web.setVisibility(View.GONE); });
+            runOnUiThread(() -> { if (web != null) { web.setVisibility(View.GONE); web.onPause(); } });
+        }
+
+        /** App im Hintergrund bzw. wieder vorn: das Dashboard mit anhalten. */
+        void active(boolean on) {
+            if (web == null || !shown) return;
+            if (on) web.onResume(); else web.onPause();
         }
 
         /** Beim Beenden der Activity: das zweite WebView freigeben. */
@@ -430,10 +442,22 @@ public class MainActivity extends BridgeActivity {
             web.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                    if (!r.isForMainFrame()) return false;      // eingebettete Seiten im Dashboard (Webseiten-Karte) dort lassen
                     Uri u = r.getUrl();
                     String sc = u.getScheme();
                     if (("http".equals(sc) || "https".equals(sc)) && host != null && host.equalsIgnoreCase(u.getHost())) return false;
                     try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* kein Browser */ }
+                    return true;
+                }
+
+                /** Darstellungsprozess abgestürzt oder vom System beendet: Ansicht neu anlegen statt die ganze App mitzureißen. */
+                @Override
+                public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                    if (v != web) return false;
+                    release();
+                    base = null;
+                    canBack = false;
+                    if (shown) getBridge().getWebView().evaluateJavascript("window.haSync&&haSync()", null);
                     return true;
                 }
 
@@ -469,6 +493,8 @@ public class MainActivity extends BridgeActivity {
         getBridge().getWebView().addJavascriptInterface(new TvBridge(), "STTv");
         getBridge().getWebView().addJavascriptInterface((haBridge = new HaBridge()), "STHa");
         remember(getIntent());
+        java.io.File[] old = new java.io.File(getCacheDir(), "export").listFiles();      // geteilte Sicherungen (mit Token) nicht liegen lassen
+        if (old != null && savedInstanceState == null) for (java.io.File f : old) f.delete();
         // Zurück schließt zuerst Unterfenster (Einstellungen, aufgeklappte Bereiche); erst ohne offenes Fenster verlässt es die App
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -477,10 +503,23 @@ public class MainActivity extends BridgeActivity {
                     if (!"true".equals(v)) {
                         setEnabled(false);
                         getOnBackPressedDispatcher().onBackPressed();
+                        setEnabled(true);      // ab Android 12 geht die App nur in den Hintergrund: Zurück muss danach wieder Fenster schließen
                     }
                 });
             }
         });
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (haBridge != null) haBridge.active(false);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (haBridge != null) haBridge.active(true);
     }
 
     @Override

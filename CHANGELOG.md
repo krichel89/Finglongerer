@@ -4,6 +4,18 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.40.5
+Durchsicht des ganzen Quelltexts (Sicherheit, Leistung, Aufgeräumtheit).
+- Gruppen-Lautstärke: Befehle überholen sich nicht mehr, und die App liest die Ziel- statt der noch nachlaufenden Ist-Lautstärke. − macht nicht mehr lauter, der Regler springt nicht zurück.
+- Stereopaar: Lautstärke ändern fasst die Balance nicht mehr an (sie konnte dabei auf die Mitte gesetzt werden).
+- Gehaltene Lautstärketaste läuft bei Gruppen durch, höchstens etwa vier Schritte je Sekunde.
+- Boxen werden nur noch im Bose-Reiter abgefragt und nur bei Änderungen neu gezeichnet; das Home-Assistant-Dashboard ruht im Hintergrund.
+- Zurück-Taste schließt auch nach der Rückkehr aus dem Hintergrund wieder zuerst Fenster (Android 12+).
+- Home Assistant: eingebettete Webseiten bleiben im Dashboard; ein Absturz der Ansicht beendet nicht mehr die App.
+- Tasten-Modus: Löschen eines nicht sendbaren Zeichens löscht auf dem Fernseher nichts mehr.
+- Sicherheit: APK nicht mehr debugfähig, Tastatur-Diagnose zeigt getippten Text nur als Sternchen, zwischengespeicherte Sicherungen und Schlüssel werden gelöscht.
+- Kopplung sichern/einspielen funktioniert auch unter Android 6 und 7.
+
 ## 0.40.4
 - Tasten-Modus: Tasten werden als normaler Kurzdruck gesendet (vorher als langer Druck, den Jellyfin ignorierte); Löschen ebenso.
 - Tastatur-Vorschau: Schreibmarke bleibt am Ende, der Text erscheint nicht mehr rückwärts.

@@ -71,6 +71,8 @@ try {
   r = await call('/api/group', { gid: G, action: 'volume', master: 30, balance: 50 });
   assert.match(r.message, /Stereopaar: Lautstärke 30, Balance \+4/); ok('echte Balance per WebSocket (Port 8080 verweigert → Fallback 8090)');
   r = await call('/api/group', { gid: G, action: 'read' }); assert.equal(r.balance, 57); ok('Balance zurückgelesen (+4/7 = 57 %)');
+  r = await call('/api/group', { gid: G, action: 'volume', master: 33, balance: null }); assert.match(r.message, /Lautstärke 33/);
+  r = await call('/api/group', { gid: G, action: 'read' }); assert.equal(r.balance, 57); ok('Stereopaar: reine Lautstärkeänderung lässt die Balance unberührt');
   await call('/api/group', { gid: G, action: 'volume', master: 30, balance: -100 });
   r = await call('/api/group', { gid: G, action: 'read' }); assert.equal(r.balance, -100); ok('Balance -100 → -7');
   r = await call('/api/group', { gid: G, action: 'unpair' }); assert.match(r.message, /aufgelöst/); ok('Stereopaar auflösen');

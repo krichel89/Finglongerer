@@ -14,7 +14,7 @@ function applyStatic() {
   if ($('#version').textContent) $('#version').textContent = t('set.version', window.APP_VERSION || '?');
 }
 applyStatic();
-let cfg = {speakers: [], groups: []}, state = [], dragging = false, inflight = 0, cfgSig = '', lastRefresh = 0;
+let cfg = {speakers: [], groups: []}, state = [], dragging = false, inflight = 0, lastRefresh = 0, refSeq = 0, drawnSig = '';
 const pending = {};            // Knopf-Schlüssel -> Ablaufzeit (Infinity solange der Befehl läuft)
 // Virtuelle Balance (Gruppe ohne Stereopaar): gleiche Rechnung wie core.js doDuo; damit lassen sich Gesamtlautstärke und Balance
 // aus den Boxen zurücklesen, ohne dass sie "wandern" (Zugewandte Seite wird bis zum Max etwas lauter, abgewandte leiser).
@@ -37,11 +37,11 @@ const newId = () => Math.random().toString(36).slice(2, 8);
 
 // ---- gemerkter Zustand der Oberfläche: Reihenfolge, aufgeklappte Einträge
 const UI_KEY = 'finglongerer.ui';
-const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null, kbKeys: false};
-try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = o.order || []; ui.open = o.open || {}; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; ui.kbKeys = o.kbKeys === true; } } catch (e) { /* neu anfangen */ }
+const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null, kbKeys: false, urlTo: ''};
+try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = Array.isArray(o.order) ? o.order : []; ui.open = o.open && typeof o.open === 'object' ? o.open : {}; ui.urlTo = typeof o.urlTo === 'string' ? o.urlTo : ''; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; ui.kbKeys = o.kbKeys === true; } } catch (e) { /* neu anfangen */ }
 { const first = Object.keys(ui.open).find(k => /^[gb]:/.test(k) && ui.open[k]);   // alte Stände: nur einen offen lassen
   Object.keys(ui.open).forEach(k => { if (/^[gb]:/.test(k) && k !== first) ui.open[k] = false; }); }
-const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq, kbKeys: ui.kbKeys})); } catch (e) { /* egal */ } };
+const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq, kbKeys: ui.kbKeys, urlTo: ui.urlTo})); } catch (e) { /* egal */ } };
 const presetNames = {}, presetLoc = {}, presetRows = {}, presetRow2 = {};
 
 async function api(path, body) {
@@ -101,7 +101,7 @@ function paint() {
 }
 async function act(path, body, btn, keys = []) {
   if (keys.some(k => k in pending)) return; // läuft schon
-  inflight++; if (btn) btn.disabled = true;
+  inflight++; refSeq++; if (btn) btn.disabled = true;
   keys.forEach(k => { pending[k] = Infinity; }); paint();
   toast(t('ui.sending'));
   try {
@@ -240,9 +240,10 @@ function groupBody(g, ekey) {
   let m = paired ? vols[0] : Math.max(...vols), duoB = 0;
   if (n === 2 && !paired) {
     const cL = S[0].max, cR = S[1].max, c = duoCache[g.id];
-    if (c && duoVols(c.m, c.b, cL, cR).every((v, i) => Math.abs(v - vols[i]) <= 3)) { m = c.m; duoB = c.b; }   // Boxen stehen wie zuletzt gesendet: Regler behalten
+    if (c && duoVols(c.m, c.b, cL, cR).every((v, i) => Math.abs(v - vols[i]) <= 1)) { m = c.m; duoB = c.b; }   // Boxen stehen wie zuletzt gesendet: Regler behalten
     else { const d = duoDerive(vols[0], vols[1], cL, cR); m = d.m; duoB = d.b; }
   }
+  if (volJob[g.id]) { m = duoCache[g.id].m; duoB = duoCache[g.id].b; }      // Befehl noch unterwegs: gewählter Stand gilt, nicht der alte der Boxen
   const sub = S.map(s => s.name).join(' · ');
   const kids = [
     el('div', {class: 'head'}, el('div', {class: 'sub', text: sub})),
@@ -311,7 +312,7 @@ function entryCard(e, pos, total) {
         el('button', {text: '▲', disabled: pos === 0, 'data-act': 'eup'}), el('button', {text: '▼', disabled: pos === total - 1, 'data-act': 'edown'}))
     : el('span', {class: 'chev', text: open ? '▴' : '▾'});
   const head = el('button', {class: 'etoggle', 'data-act': 'toggle', disabled: ui.sort},
-    el('span', {class: 'ename', text: (e.g ? '' : '') + name}), el('span', {class: 'badge ' + bcls, text: btxt}), ui.sort ? null : right);
+    el('span', {class: 'ename', text: name}), el('span', {class: 'badge ' + bcls, text: btxt}), ui.sort ? null : right);
   const props = {class: 'card entry' + (ui.sort ? ' sorting' : ''), 'data-ekey': e.key};
   if (e.g) props['data-gid'] = e.g.id; else props['data-i'] = e.i;
   if (ui.sort) return el('div', props, el('div', {class: 'ehead'}, el('span', {class: 'ename', text: name}), el('span', {class: 'badge ' + bcls, text: btxt}), right));
@@ -329,9 +330,9 @@ function entryCard(e, pos, total) {
 }
 
 function render() {
-  cfgSig = JSON.stringify(cfg);
   if (dragging) return;
   const ae = document.activeElement; if (ae && ae.tagName === 'SELECT' && ae.dataset.role === 'mvto') return;   // Auswahl nicht wegzeichnen
+  drawnSig = JSON.stringify([cfg, state]);
   const box = $('#groups'); box.textContent = '';
   const list = entries();
   if (!list.length) box.append(el('div', {class: 'card'}, el('p', {class: 'hint', text: t('ui.none')})));
@@ -343,18 +344,41 @@ function render() {
 }
 
 async function refresh(force) {
-  if (!force && (document.hidden || inflight || dragging)) return;
-  try { const j = await api('/api/state'); cfg = j.config; state = j.speakers; lastRefresh = Date.now(); render(); }
-  catch (e) { toast(e.message, true); }
+  if (!force && (document.hidden || inflight || dragging || ui.tab !== 'bose')) return;   // andere Reiter zeigen keine Boxen: nicht abfragen
+  const seq = ++refSeq;
+  try {
+    const j = await api('/api/state');
+    if (seq !== refSeq) return;            // inzwischen wurde etwas gestellt oder neu abgefragt: dieser Stand ist überholt
+    cfg = j.config; state = j.speakers; lastRefresh = Date.now();
+    if (!force && JSON.stringify([cfg, state]) === drawnSig) paint(); else render();   // nichts geändert: nicht neu zeichnen
+  } catch (e) { if (seq === refSeq) toast(e.message, true); }
 }
 
 // ---- Bedienung
-function gSend(card, volOverride) {
+// Lautstärke/Balance einer Gruppe: immer nur ein Befehl unterwegs, währenddessen gilt der jeweils neueste Stand (sonst überholen sich die Befehle)
+const volJob = {};      // Gruppe -> {next: noch zu sendender Stand}; vorhanden = es läuft ein Befehl
+async function volRun(gid) {
+  const job = volJob[gid]; let msg = '', err = null;
+  inflight++;
+  while (job.next) {
+    const body = job.next; job.next = null;
+    try { msg = (await api('/api/group', body)).message; err = null; } catch (e) { err = e; }
+  }
+  inflight--; delete volJob[gid];
+  if (err) { delete duoCache[gid]; toast(err.message, true); } else toast(msg || t('ui.ok'));
+  refresh(true);
+}
+function gSend(card, volOverride, balMoved) {
   const gid = card.dataset.gid;
   const vol = card.querySelector('[data-role=gvol]'), bal = card.querySelector('[data-role=gbal]');
-  const balance = bal ? +bal.value : 0; balCache[gid] = balance;
+  const balance = bal ? +bal.value : 0, paired = pred('g:' + gid + ':pair');
+  if (balMoved) balCache[gid] = balance;
   const master = volOverride === undefined ? +vol.value : volOverride; duoCache[gid] = {m: master, b: balance};
-  return act('/api/group', {gid, action: 'volume', master, balance});
+  const job = volJob[gid], balOpen = job && job.next && job.next.balance != null;      // noch nicht gesendete Balance nicht verlieren
+  const body = {gid, action: 'volume', master, balance: paired && !balMoved && !balOpen ? null : balance};
+  refSeq++;
+  if (job) { job.next = body; return; }
+  volJob[gid] = {next: body}; volRun(gid);
 }
 // Langer Druck auf eine Sendertaste: speichert, was gerade läuft
 let holdTimer = null, held = false;
@@ -374,7 +398,7 @@ document.addEventListener('pointerdown', ev => {
   const b = ev.target.closest('button[data-act=preset]'); if (!b) return;
   holdStart(b);
 });
-['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(t => document.addEventListener(t, holdEnd, true));
+['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(n => document.addEventListener(n, holdEnd, true));
 document.addEventListener('contextmenu', ev => { if (ev.target.closest('button[data-act=preset]')) ev.preventDefault(); });
 // Fernbedienung (Google TV): OK kurz = Sendertaste, OK gehalten = speichern. Der Klick wird erst beim Loslassen ausgelöst.
 document.addEventListener('keydown', ev => {
@@ -451,14 +475,14 @@ document.addEventListener('pointerup', ev => {
   const now = Date.now();
   if (now - lastBalTap < 400) {
     lastBalTap = 0; t.value = 0; t.parentElement.querySelector('.v').textContent = balText(0);
-    const card = t.closest('[data-gid]'); if (card) setTimeout(() => gSend(card), 60);
+    const card = t.closest('[data-gid]'); if (card) setTimeout(() => gSend(card, undefined, true), 60);
   } else lastBalTap = now;
 });
 document.addEventListener('change', ev => {
   const t = ev.target, role = t.dataset && t.dataset.role; if (!role) return;
   dragging = false;
   if (role === 'slider') act('/api/volume', {idx: +t.dataset.i, value: +t.value});
-  else if (role === 'gvol' || role === 'gbal') gSend(t.closest('[data-gid]'));
+  else if (role === 'gvol' || role === 'gbal') gSend(t.closest('[data-gid]'), undefined, role === 'gbal');
 });
 
 // ---- Einstellungen: Boxen, Auto-Suche, Gruppen
@@ -806,6 +830,7 @@ function setTab(name) {
   document.documentElement.classList.toggle('tvmode', ui.tab === 'tv');
   document.querySelectorAll('#tabs .tab').forEach(b => { const on = b.dataset.tab === ui.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   haSync();
+  if (ui.tab === 'bose' && lastRefresh && Date.now() - lastRefresh > 2000) refresh(true);      // in den anderen Reitern ruht die Abfrage
 }
 // Einstellungen: Reiter ein-/ausblenden; bei nur einem Reiter entfällt die Symbolreihe, mindestens einer bleibt
 function applyTabs() {
@@ -839,7 +864,8 @@ const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
   const ip = tvLoad().ip, prev = tvText.sent;
   let cp = 0; while (cp < prev.length && cp < v.length && prev[cp] === v[cp]) cp++;
-  for (let n = prev.length - cp; n > 0; n--) { if (ui.kbKeys) { await STNative.tv.keyd(ip, 67, 3); await new Promise(r2 => setTimeout(r2, 40)); } else await STNative.tv.keyPress(ip, 67); }
+  for (const ch of prev.slice(cp)) { if (ui.kbKeys && !keyCodeOf(ch)) continue;      // wurde nie gesendet, also auch nichts löschen
+    if (ui.kbKeys) { await STNative.tv.keyd(ip, 67, 3); await new Promise(r2 => setTimeout(r2, 40)); } else await STNative.tv.keyPress(ip, 67); }
   tvText.sent = v.slice(0, cp);
   const add = v.slice(cp);
   if (add && ui.kbKeys) {                                  // Tasten-Modus (Apps ohne Eingabefeld): Zeichen als Tastendrücke senden
@@ -1063,20 +1089,21 @@ buildTv(); applyTabs();
 // Gehaltene Taste wiederholt sich: erst langsam, dann schneller (Pfeiltasten am Fernseher, Lautstärke −/+ der Boxen)
 const REP_SEL = '#tvbody [data-tvkey="19"], #tvbody [data-tvkey="20"], #tvbody [data-tvkey="21"], #tvbody [data-tvkey="22"], [data-act="up"], [data-act="down"], [data-act="gup"], [data-act="gdown"]';
 const REP_STEPS = [400, 320, 260, 210, 170, 140, 120];
+const VOL_STEP_MS = 240;      // Lautstärke höchstens etwa viermal je Sekunde ändern, damit es beim Halten nicht schlagartig laut wird
 let repHold = null, repSwallow = null;
 document.addEventListener('pointerdown', ev => {
   const b = ev.target.closest && ev.target.closest(REP_SEL); if (!b || b.disabled || ev.button > 0) return;
-  const h = {b, timer: 0, n: 0, busy: false, started: false}; repHold = h;
+  const ek = b.closest('[data-ekey]'), h = {b, timer: 0, n: 0, busy: false, started: false}; repHold = h;
   const fire = () => {
     if (repHold !== h) return;
     if (b.dataset.tvkey) {
       if (!h.busy) { h.busy = true; STNative.tick(); STNative.tv.key(tvLoad().ip, +b.dataset.tvkey).catch(e => toast(e.message, true)).finally(() => { h.busy = false; }); }
     } else {   // Box-Lautstärke: Taste wird nach jeder Antwort neu gezeichnet bzw. kurz gesperrt – dann diesen Takt auslassen
-      const cur = b.isConnected ? b : (b.dataset.i != null ? document.querySelector('[data-act="' + b.dataset.act + '"][data-i="' + b.dataset.i + '"]') : null);
+      const cur = b.isConnected ? b : (ek ? document.querySelector('[data-ekey="' + ek.dataset.ekey + '"] [data-act="' + b.dataset.act + '"]') : null);
       if (!cur) { repHold = null; return; }
       if (!cur.disabled) cur.click();
     }
-    h.timer = setTimeout(fire, REP_STEPS[Math.min(++h.n, REP_STEPS.length - 1)]);
+    h.timer = setTimeout(fire, Math.max(b.dataset.tvkey ? 0 : VOL_STEP_MS, REP_STEPS[Math.min(++h.n, REP_STEPS.length - 1)]));
   };
   h.timer = setTimeout(() => { h.started = true; fire(); }, 450);
 }, true);
@@ -1089,11 +1116,16 @@ document.addEventListener('contextmenu', ev => { if (ev.target.closest && ev.tar
 // Lautstärketasten des Handys regeln die aufgeklappte Box bzw. Gruppe (nur bei geöffneter App; Schritt wie die −/+-Tasten)
 const volCard = () => { const b = document.querySelector('#groups .card.entry .ebody'); return b ? b.closest('.card.entry') : null; };
 const volActive = () => ui.tab === 'bose' && !ui.sort && !$('#dlg').open && !document.hidden && !!volCard();
-function volSync() { try { if (window.STDevice && window.STDevice.volKeys) window.STDevice.volKeys(volActive()); } catch (e) { /* kein Android */ } }
+let volSent = null;
+function volSync() {
+  const on = volActive(); if (on === volSent) return;
+  volSent = on;
+  try { if (window.STDevice && window.STDevice.volKeys) window.STDevice.volKeys(on); } catch (e) { /* kein Android */ }
+}
 let volLast = 0;
 window.STVolKey = dir => {
   if (!volActive()) return;
-  const now = Date.now(); if (now - volLast < 120) return; volLast = now;
+  const now = Date.now(); if (now - volLast < VOL_STEP_MS - 20) return; volLast = now;
   const c = volCard(), g = !!c.dataset.gid;
   const b = c.querySelector('[data-act="' + (g ? (dir > 0 ? 'gup' : 'gdown') : (dir > 0 ? 'up' : 'down')) + '"]');
   if (b && !b.disabled) b.click();

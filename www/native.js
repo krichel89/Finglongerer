@@ -39,7 +39,7 @@
       headers: Object.assign({Authorization: 'Bearer ' + token}, body ? {'Content-Type': 'application/json'} : {})};
     if (body) opts.data = body;
     const res = await call(opts);
-        if (res.status >= 400) throw new Error('Home Assistant: HTTP ' + res.status);
+    if (res.status >= 400) throw new Error('Home Assistant: HTTP ' + res.status);
     const d = res.data;
     if (typeof d !== 'string') return d;
     if (/^\s*</.test(d)) throw new Error('Home Assistant: keine API-Antwort unter ' + origin + path);
@@ -61,6 +61,7 @@
     if (m[1] === 'net') throw new Error(T('err.tvNet'));
     if (m[1] === 'auth') throw new Error(T('err.tvAuth'));
     if (m[1] === 'ip') throw new Error(T('err.tvIp'));
+    if (m[1] === 'mic') throw new Error(T('err.tvMic'));
     if (m[1] === 'code') throw new Error(T('err.tvCode', m[2] || ''));
     throw new Error(T('err.tvOther', m[2] || r));
   }

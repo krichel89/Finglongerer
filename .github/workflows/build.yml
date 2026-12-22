@@ -39,7 +39,6 @@ jobs:
       - name: Übersetzungen und Persönliches prüfen
         run: node test/i18n.test.mjs && node test/hygiene.test.mjs && node test/tv.test.mjs
       - run: node test/core.test.mjs
-        continue-on-error: true
       - run: npx cap sync android
       - name: Debug-APK bauen
         working-directory: android

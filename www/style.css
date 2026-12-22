@@ -11,7 +11,6 @@ button{background:var(--btn);border:1px solid var(--line);border-radius:12px;pad
 button:active{background:var(--btn2)}button:disabled{opacity:.5}
 button[hidden]{display:none}
 button.icon{min-height:44px;min-width:44px;width:auto;padding:6px 10px;font-size:1.3rem}
-button.small{min-height:40px;padding:6px 10px;grid-column:3/4;justify-self:end;width:auto}
 /* eingeschaltet = orange Schrift, wartet auf die Box = blinkend */
 .lit{color:var(--orange);font-weight:600}
 .wait{color:var(--orange);font-weight:600;animation:blink 1s ease-in-out infinite}
@@ -125,10 +124,8 @@ button.tab.on{opacity:1;border-color:var(--orange)}
 .dpad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:10px;flex:3;min-height:150px}
 .dpad button{font-size:1.6rem}
 .dpad .okb{font-weight:700;color:var(--orange)}
-#tvbody button.tvoff{color:var(--bad)}
 
 button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-
 
 #tvbody svg{display:block;margin:auto}
 
@@ -151,10 +148,6 @@ html.tvmode #tvbody{flex:1;min-height:0}
 #tvbody .kbd.typing{border-color:var(--orange);color:var(--orange)}
 .tvq{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .tvq input{font-size:16px}
-#tvbody button.plug{color:var(--dim)}
-#tvbody button.plug.pon{color:#fff;background:#238636;border-color:#2ea043}
-#tvbody button.plug.poff{color:#3fb950}
-.tvrow.one{grid-template-columns:1fr;flex:0 0 72px}
 /* Home Assistant: Platzhalter, über dem das native WebView liegt; Seite scrollt dort nicht */
 html.ha,html.ha body{overflow:hidden}
 html.ha main{padding-bottom:0}
@@ -164,11 +157,7 @@ html.ha main{padding-bottom:0}
 /* Einstellungen: Unterreiter wie die Hauptreiter */
 #stabs{display:flex;gap:16px;justify-content:center;padding:2px 0 4px}
 .spane{display:grid;gap:12px}.spane[hidden]{display:none}
-#tvbody button.plug{display:flex;align-items:center;justify-content:center;gap:8px}#tvbody button.plug svg{margin:0}
-#tvbody button.plug.count{background:#5a3b00;border-color:var(--orange);color:var(--orange)}
 #tvbody .pcount{font-weight:700;font-size:1.1rem}#tvbody .pcount:empty{display:none}
-
-#tvbody button.plugoff{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--dim)}#tvbody button.plugoff.pon{color:#fff;background:#238636;border-color:#2ea043}#tvbody button.plugoff.poff{color:#3fb950}#tvbody button.plugoff svg{margin:0}#tvbody button.plugoff .ptxt{font-size:.9rem}
 
 #tvbody button.seq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--dim)}#tvbody button.seq svg{margin:0}#tvbody button.seq .ptxt{font-size:.9rem;font-weight:700}
 #tvbody button.seq.on{color:#3fb950}#tvbody button.seq.off{color:var(--bad)}

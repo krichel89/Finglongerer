@@ -33,10 +33,28 @@ final class TvRemote {
     /** Diagnose der Texteingabe: letzte Nachrichten (empfangen "<" / gesendet ">") als Hexwerte. */
     private static final java.util.List<String> LOG = new java.util.ArrayList<String>();
     static synchronized void log(String dir, int type, byte[] d) {
+        d = mask(type, d);
         StringBuilder b = new StringBuilder(dir).append(type).append(' ');
         if (d != null) for (int i = 0; i < d.length && i < 120; i++) b.append(String.format("%02x", d[i] & 0xff));
         LOG.add(b.toString());
         while (LOG.size() > 24) LOG.remove(0);
+    }
+    /** Getippten Text (auch Passwörter) durch Sternchen ersetzen; Längen und Zähler bleiben für die Diagnose erhalten. */
+    static byte[] mask(int type, byte[] d) {
+        if (d == null) return null;
+        try {
+            byte[] st = P.parse(d).bytes.get(type == 21 ? 3 : 2);              // 20/22: text_field_status, 21: edit_info -> text_field_status
+            if (type == 21 && st != null) st = P.parse(st).bytes.get(2);
+            byte[] text = st == null ? null : P.parse(st).bytes.get(type == 21 ? 3 : 2);
+            if (text == null || text.length == 0) return d;
+            byte[] r = d.clone();
+            for (int i = 0; i + text.length <= r.length; i++) {
+                boolean hit = true;
+                for (int k = 0; k < text.length && hit; k++) hit = d[i + k] == text[k];
+                if (hit) java.util.Arrays.fill(r, i, i + text.length, (byte) '*');
+            }
+            return r;
+        } catch (IOException e) { return new byte[0]; }                        // nicht lesbar: lieber nichts zeigen
     }
     static synchronized String logText() {
         StringBuilder b = new StringBuilder();
@@ -476,7 +494,7 @@ final class TvRemote {
         Conn c = ensure(ip);
         if (c.imeCounter == 0 && c.imeFieldCounter == 0 && !c.seen.contains(20)) return false;   // der Fernseher kennt keine Texteingabe
         byte[] ed = textEdit(c.imeCounter, c.imeFieldCounter, text == null ? "" : text);
-        log(">", 21, ed);
+        log(">", 21, P.parse(ed).bytes.get(21));
         sendTo(ip, ed);
         return true;
     }
