@@ -153,7 +153,7 @@ html.ha,html.ha body{overflow:hidden}
 html.ha main{padding-bottom:0}
 #habox{width:100%;min-height:200px}
 /* Weitere Home-Assistant-Seiten: schmale Leiste über dem Dashboard, bei vielen Seiten waagerecht schiebbar */
-#hapages{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none;position:relative}#hapages[hidden]{display:none}#hapages::-webkit-scrollbar{display:none}
+#haview{min-width:0}#hapages{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none;position:relative}#hapages[hidden]{display:none}#hapages::-webkit-scrollbar{display:none}
 #hapages button{flex:1 0 auto;width:auto;min-height:44px;padding:6px 16px;color:var(--dim);white-space:nowrap}#hapages button.on{color:var(--orange);border-color:var(--orange);font-weight:600}
 .harow{display:grid;grid-template-columns:1fr 1.6fr 44px;gap:6px;align-items:center;margin-bottom:6px}.harow button{min-height:46px;padding:4px}#ha-rows:empty,#ha-name-row[hidden]{display:none}
 .chk{display:flex;gap:10px;align-items:center;min-height:36px}
