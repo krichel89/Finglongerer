@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.5
+- Bluetooth-Tastatur: neue Taste „Verbinden“ für den schon gekoppelten Fernseher; „Koppeln“ löst eine bestehende Verbindung nicht mehr. Nach einem Abbruch versucht die App es selbst erneut, und im Google-TV-Reiter verbindet sie sich beim Öffnen.
+- Die App meldet die Tastatur beim Verlassen sauber ab und wartet damit vor dem erneuten Anmelden.
+
 ## 0.41.4
 - Neu, als Versuch: Das Handy meldet sich am Fernseher als Bluetooth-Tastatur an (Einstellungen → Google TV → „Bluetooth-Tastatur“, ab Android 9). Gedacht für YouTube, Netflix und ARD, die über WLAN keine Buchstaben annehmen.
 - Die Testtasten aus 0.41.2 und 0.41.3 sind wieder entfernt.

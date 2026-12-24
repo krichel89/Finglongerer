@@ -21,6 +21,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Das Handy als Bluetooth-Tastatur (HID-Gerät) am Fernseher. Nötig für Apps mit eigener Bildschirmtastatur (YouTube, Netflix, ARD):
@@ -52,10 +55,17 @@ final class BtKeyboard {
     private final BluetoothAdapter adapter;
     private final SharedPreferences prefs;
     private final ExecutorService callbacks = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService later = Executors.newSingleThreadScheduledExecutor();      // verzögertes Neuverbinden
     private final List<String> log = new ArrayList<>();
     private BluetoothHidDevice hid;
     private BluetoothDevice host;            // verbundener Fernseher
     private boolean registered, asking, receiving;
+    private boolean leaving;                 // Abmeldung läuft; erst danach darf neu angemeldet werden
+    private boolean paused;                  // App im Hintergrund: nicht von selbst neu verbinden
+    private int drops;                       // zählt Verbindungsabbrüche, damit connect() nicht die volle Zeit wartet
+    private int retries;                     // eigene Versuche seit der letzten Verbindung
+    private long lastUp;                     // seit wann verbunden
+    private final long began = System.currentTimeMillis();
     private volatile long pairUntil;         // bis dahin gilt ein neu verbundenes Gerät als der Fernseher
 
     BtKeyboard(Context c) {
@@ -66,7 +76,7 @@ final class BtKeyboard {
     }
 
     private synchronized void note(String s) {
-        log.add(s);
+        log.add((System.currentTimeMillis() - began) / 1000 + "s " + s);
         while (log.size() > 40) log.remove(0);
         notifyAll();
     }
@@ -100,7 +110,7 @@ final class BtKeyboard {
     private final BluetoothHidDevice.Callback callback = new BluetoothHidDevice.Callback() {
         @Override
         public void onAppStatusChanged(BluetoothDevice device, boolean on) {
-            synchronized (BtKeyboard.this) { registered = on; if (!on) host = null; }
+            synchronized (BtKeyboard.this) { registered = on; if (!on) { host = null; leaving = false; } }
             note(on ? "angemeldet" : "abgemeldet");
         }
 
@@ -111,9 +121,16 @@ final class BtKeyboard {
                     host = device;
                     prefs.edit().putString("host", device.getAddress()).apply();
                     pairUntil = 0;
-                } else if (device.equals(host) && state != BluetoothProfile.STATE_CONNECTED) host = null;
+                    lastUp = System.currentTimeMillis();
+                } else if (state == BluetoothProfile.STATE_DISCONNECTED && ours(device)) {
+                    if (host != null && System.currentTimeMillis() - lastUp > 10000) retries = 0;      // hielt eine Weile: wieder alle Versuche erlauben
+                    host = null;
+                    drops++;
+                    again(device);
+                }
             }
-            note("Verbindung " + state);          // 0 getrennt, 1 verbindet, 2 verbunden, 3 trennt
+            // 0 getrennt, 1 verbindet, 2 verbunden, 3 trennt; Kopplung 10 keine, 12 gekoppelt
+            note("Verbindung " + state + (ours(device) ? "" : " (anderes Gerät)") + ", Kopplung " + device.getBondState());
         }
 
         @Override
@@ -144,13 +161,24 @@ final class BtKeyboard {
             int st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0);
             note("Kopplung " + st);              // 10 keine, 11 läuft, 12 gekoppelt
             if (st != BluetoothDevice.BOND_BONDED || d == null || !pairing()) return;
-            callbacks.execute(() -> {
-                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
-                BluetoothHidDevice h = hid();
-                if (h != null && pairing() && !connected()) note("verbinde: " + h.connect(d));
-            });
+            retries = 0;
+            again(d);
         }
     };
+
+    /** Nach einem Abbruch oder frischer Kopplung selbst verbinden, höchstens dreimal hintereinander und nur bei offener App. */
+    private synchronized void again(BluetoothDevice d) {
+        if (paused || leaving || retries >= 3) return;
+        retries++;
+        try {
+            later.schedule(() -> {
+                synchronized (BtKeyboard.this) {
+                    if (paused || !registered || hid == null || host != null || d.getBondState() != BluetoothDevice.BOND_BONDED) return;
+                    note("verbinde erneut: " + hid.connect(d));
+                }
+            }, 2, TimeUnit.SECONDS);
+        } catch (RejectedExecutionException e) { /* App wird beendet */ }
+    }
 
     private interface Check { boolean ok(); }
 
@@ -173,10 +201,18 @@ final class BtKeyboard {
             if (!adapter.getProfileProxy(ctx, service, BluetoothProfile.HID_DEVICE)) { asking = false; throw new IOException("BT:none"); }
         }
         if (!await(() -> hid != null, 3000)) { asking = false; throw new IOException("BT:none"); }
+        paused = false;
+        if (!await(() -> !leaving, 2000)) leaving = false;
         if (registered) return;
         BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings("Finglongerer", "Tastatur", "Finglongerer", BluetoothHidDevice.SUBCLASS1_KEYBOARD, DESCRIPTOR);
         boolean r = hid.registerApp(sdp, null, null, callbacks, callback);
         note("anmelden: " + r);
+        if (!r) {                                // eine alte Anmeldung steht noch: abräumen und einmal wiederholen
+            hid.unregisterApp();
+            await(() -> false, 700);
+            r = hid.registerApp(sdp, null, null, callbacks, callback);
+            note("anmelden: " + r);
+        }
         if (!await(() -> registered, 3000)) throw new IOException("BT:reg");
     }
 
@@ -188,7 +224,7 @@ final class BtKeyboard {
                 ContextCompat.registerReceiver(ctx, bonded, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED);
                 receiving = true;
             }
-            host = null;                         // auf eine neue Verbindung warten
+            retries = 0;
         }
         pairUntil = System.currentTimeMillis() + 180000;
     }
@@ -201,8 +237,16 @@ final class BtKeyboard {
         if (a == null) throw new IOException("BT:pair");
         BluetoothDevice d = adapter.getRemoteDevice(a);
         if (d.getBondState() != BluetoothDevice.BOND_BONDED) throw new IOException("BT:pair");
-        note("verbinde: " + hid.connect(d));
-        if (!await(() -> host != null, 7000)) throw new IOException("BT:conn");
+        for (int i = 0; i < 3 && host == null; i++) {
+            if (hid.getConnectionState(d) == BluetoothProfile.STATE_CONNECTED) { host = d; break; }      // der Fernseher war schneller
+            final int before = drops;
+            retries = 3;                         // hier wird schon wiederholt
+            note("verbinde: " + hid.connect(d));
+            await(() -> host != null || drops != before || !registered, 6000);
+            if (host == null) { await(() -> host != null, 1200); if (!registered) start(); }
+        }
+        if (host == null) throw new IOException("BT:conn");
+        retries = 0;
     }
 
     /** Tasten nacheinander drücken und loslassen; je Zeichen Umschalttasten * 256 + Tastennummer (HID). */
@@ -232,7 +276,12 @@ final class BtKeyboard {
 
     /** App im Hintergrund: abmelden, damit am Fernseher wieder die Bildschirmtastatur erscheint. */
     synchronized void pause() {
-        if (hid != null && registered) try { hid.unregisterApp(); } catch (RuntimeException e) { note("abmelden: " + e.getMessage()); }
+        paused = true;
+        if (hid != null && registered) try {
+            if (host != null) hid.disconnect(host);          // sauber trennen, sonst hält der Fernseher die alte Verbindung noch für offen
+            leaving = true;
+            note("abmelden: " + hid.unregisterApp());
+        } catch (RuntimeException e) { leaving = false; note("abmelden: " + e.getMessage()); }
         registered = false;
         host = null;
     }
@@ -243,5 +292,6 @@ final class BtKeyboard {
         if (hid != null) adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid);
         hid = null;
         callbacks.shutdown();
+        later.shutdownNow();
     }
 }

@@ -829,7 +829,7 @@ function buildTv() {
   plugShow();
 }
 // Verbindung schon beim Öffnen des Reiters aufbauen, damit die erste Taste nicht darauf wartet; Fehler zeigt erst ein Tastendruck
-const tvWarm = () => { const c = tvLoad(); if (ui.tab === 'tv' && c.ip && c.paired && !document.hidden) STNative.tv.connect(c.ip).catch(() => { /* egal */ }); };
+const tvWarm = () => { const c = tvLoad(); if (ui.tab === 'tv' && c.ip && c.paired && !document.hidden) { STNative.tv.connect(c.ip).catch(() => { /* egal */ }); if (btLoad().on) STNative.tv.btConnect().catch(() => { /* Meldung kommt beim Tippen */ }); } };
 document.addEventListener('visibilitychange', tvWarm);
 const TABS = ['bose', 'tv', 'ha'];
 function setTab(name) {
@@ -1194,6 +1194,11 @@ $('#bt-pair').addEventListener('click', ev => {
       else if (Date.now() > end) { clearInterval(btTimer); btSay(t('bt.timeout')); }
     }, 1000);
   }, e => btSay(e.message));
+});
+// Neu verbinden ohne neue Kopplung
+$('#bt-con').addEventListener('click', ev => {
+  clearInterval(btTimer); btSay(t('bt.con'));
+  tvBusy(ev.currentTarget, () => STNative.tv.btConnect()).then(() => { btSave({on: true}); $('#bt-on').checked = true; btSay(t('bt.paired')); }, e => btSay(e.message));
 });
 $('#bt-test').addEventListener('click', ev => {
   btSay(t('bt.run'));
