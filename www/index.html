@@ -27,7 +27,7 @@
   <a id="ma-open" class="btnlink" target="_blank" rel="noopener" hidden data-i18n="ui.maOpen"></a>
   </div>
   <section id="tvview" hidden><div id="tvbody" class="card"></div></section>
-  <section id="haview" hidden><div id="hamsg" class="card" hidden><p id="hatext"></p><button type="button" id="ha-open" data-i18n="tv.openSettings"></button></div><div id="habox" hidden></div></section>
+  <section id="haview" hidden><nav id="hapages" role="tablist" aria-label="Home Assistant" hidden></nav><div id="hamsg" class="card" hidden><p id="hatext"></p><button type="button" id="ha-open" data-i18n="tv.openSettings"></button></div><div id="habox" hidden></div></section>
 </main>
 <div id="toast" role="status"></div>
 <dialog id="dlg">
@@ -96,6 +96,11 @@
     <input id="ha-token" type="password" data-i18n-ph="ph.haToken" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label class="chk"><input type="checkbox" id="ha-clean"> <span data-i18n="set.haClean"></span></label>
     <p class="hint" data-i18n="set.hintHa"></p>
+    <h3 data-i18n="set.haPages"></h3>
+    <label class="lbl" id="ha-name-row" hidden><span data-i18n="set.haName"></span><input id="ha-name" data-i18n-ph="ha.main" maxlength="30" autocomplete="off"></label>
+    <div id="ha-rows"></div>
+    <button type="button" id="ha-add" data-i18n="set.haAdd"></button>
+    <p class="hint" data-i18n="set.hintHaPages"></p>
     </div>
     <p class="err" id="dlg-err"></p>
     <p class="version" id="version"></p>

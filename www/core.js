@@ -90,6 +90,15 @@
 
   /* env: {http(method, ip, port, path, body, timeoutMs) -> Promise<string>,
            WebSocket, storage, stPort, wsPorts} */
+  // Adresse einer weiteren Home-Assistant-Seite: ganze Adresse (http/https) oder Pfad (z. B. /lovelace/heizung) auf dem Server von base; '' = ungültig
+  function haPageUrl(base, addr) {
+    const a = String(addr || '').trim(), origin = (/^https?:\/\/[^\/?#\s]+/i.exec(String(base || '')) || [''])[0];
+    let url = '';
+    if (/^https?:\/\/[^\s\/$.?#][^\s]*$/i.test(a)) url = a;
+    else if (origin && /^\/?[a-z0-9_-]+([\/?#][^\s]*)?$/i.test(a)) url = origin + '/' + a.replace(/^\//, '');   // kein Punkt/Doppelpunkt im ersten Teil: sonst ist es eine Adresse ohne http://
+    return url.length < 300 ? url : '';
+  }
+
   function createCore(env) {
     LANG = env.lang || (() => 'de');
     const ST_PORT = env.stPort || 8090;
@@ -993,5 +1002,5 @@
     return {route, sanitize, validIp};
   }
 
-  return {createCore, sanitize, validIp};
+  return {createCore, sanitize, validIp, haPageUrl};
 });

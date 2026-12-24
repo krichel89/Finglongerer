@@ -37,11 +37,11 @@ const newId = () => Math.random().toString(36).slice(2, 8);
 
 // ---- gemerkter Zustand der Oberfläche: Reihenfolge, aufgeklappte Einträge
 const UI_KEY = 'finglongerer.ui';
-const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null, kbKeys: false, urlTo: ''};
-try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = Array.isArray(o.order) ? o.order : []; ui.open = o.open && typeof o.open === 'object' ? o.open : {}; ui.urlTo = typeof o.urlTo === 'string' ? o.urlTo : ''; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; ui.kbKeys = o.kbKeys === true; } } catch (e) { /* neu anfangen */ }
+const ui = {order: [], open: {}, sort: false, tab: 'bose', tabs: {bose: true, tv: true, ha: true}, seq: null, kbKeys: false, urlTo: '', haPage: ''};
+try { const r = STNative.storage.getItem(UI_KEY); if (r) { const o = JSON.parse(r); ui.order = Array.isArray(o.order) ? o.order : []; ui.open = o.open && typeof o.open === 'object' ? o.open : {}; ui.urlTo = typeof o.urlTo === 'string' ? o.urlTo : ''; ui.tab = ['tv', 'ha'].includes(o.tab) ? o.tab : 'bose'; if (o.tabs) ui.tabs = {bose: o.tabs.bose !== false, tv: o.tabs.tv !== false, ha: o.tabs.ha !== false}; if (o.seq) ui.seq = o.seq; ui.kbKeys = o.kbKeys === true; ui.haPage = typeof o.haPage === 'string' ? o.haPage : ''; } } catch (e) { /* neu anfangen */ }
 { const first = Object.keys(ui.open).find(k => /^[gb]:/.test(k) && ui.open[k]);   // alte Stände: nur einen offen lassen
   Object.keys(ui.open).forEach(k => { if (/^[gb]:/.test(k) && k !== first) ui.open[k] = false; }); }
-const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq, kbKeys: ui.kbKeys, urlTo: ui.urlTo})); } catch (e) { /* egal */ } };
+const saveUi = () => { try { STNative.storage.setItem(UI_KEY, JSON.stringify({order: ui.order, open: ui.open, tab: ui.tab, tabs: ui.tabs, seq: ui.seq, kbKeys: ui.kbKeys, urlTo: ui.urlTo, haPage: ui.haPage})); } catch (e) { /* egal */ } };
 const presetNames = {}, presetLoc = {}, presetRows = {}, presetRow2 = {};
 
 async function api(path, body) {
@@ -543,7 +543,7 @@ $('#btn-settings').onclick = () => {
   cfg.speakers.forEach((sp, i) => { if (sp.ip) rs.append(el('option', {value: i, text: sp.name})); });
   $('#reboot-go').disabled = !rs.options.length;
   if (!$('#scan-net').value.trim()) $('#scan-net').value = netPrefix();
-  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
+  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; haFill(); plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
   setStab(ui.tab); $('#dlg').showModal(); haSync();
 };
 $('#reboot-go').onclick = async e => {
@@ -612,7 +612,11 @@ $('#dlg-form').addEventListener('submit', async ev => {
   ev.preventDefault();
   const haUrl = $('#ha-url').value.trim();
   if (haUrl && !HA_RE.test(haUrl)) { $('#dlg-err').textContent = t('ha.badUrl'); return; }
-  haSave({url: haUrl, clean: $('#ha-clean').checked, token: $('#ha-token').value.trim()});
+  const haMore = haRowsRead();
+  if (haMore.length && !haUrl) { $('#dlg-err').textContent = t('ha.needMain'); return; }
+  const haBad = haMore.find(p => !STCore.haPageUrl(haUrl, p.url));
+  if (haBad) { $('#dlg-err').textContent = t('ha.badPage', haBad.name || haBad.url || '?'); return; }
+  haSave({url: haUrl, clean: $('#ha-clean').checked, token: $('#ha-token').value.trim(), name: $('#ha-name').value.trim(), pages: haMore});
   seqSave(); saveUi();
   const ent = $('#plug-ent').value;
   try { STNative.storage.setItem(PLUG_KEY, ENT_RE.test(ent) ? ent : ''); } catch (ex) { /* egal */ }
@@ -648,7 +652,7 @@ window.addEventListener('focus', () => window.STShareCheck());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) window.STShareCheck(); });
 setTimeout(() => window.STShareCheck(), 800);
 $('#lang-sel').onchange = e => {       // Sprache sofort umschalten (auto = Systemsprache)
-  STNative.setLangPref(e.target.value); applyStatic(); renderGroupEditor(); render(); buildTv();
+  STNative.setLangPref(e.target.value); applyStatic(); renderGroupEditor(); render(); buildTv(); haSync();
 };
 $('#btn-sort').onclick = () => { ui.sort = !ui.sort; dragging = false; render(); };
 document.addEventListener('visibilitychange', () => refresh());
@@ -1070,15 +1074,43 @@ $('#bk-pick').onchange = async e => {
 // ---- Home Assistant: Dashboard im dritten Reiter. Ein natives WebView liegt über dem Platzhalter #habox (bleibt angemeldet, keine Frame-Sperre)
 const HA_KEY = 'finglongerer.ha';
 const HA_RE = /^https?:\/\/[^\s\/$.?#][^\s]*$/i;
-const haLoad = () => { try { const o = JSON.parse(STNative.storage.getItem(HA_KEY) || '{}'); return {url: HA_RE.test(o.url || '') ? o.url : '', clean: o.clean !== false, token: typeof o.token === 'string' ? o.token : ''}; } catch (e) { return {url: '', clean: true, token: ''}; } };
+const haLoad = () => { try { const o = JSON.parse(STNative.storage.getItem(HA_KEY) || '{}'); return {url: HA_RE.test(o.url || '') ? o.url : '', clean: o.clean !== false, token: typeof o.token === 'string' ? o.token : '', name: typeof o.name === 'string' ? o.name : '',
+  pages: (Array.isArray(o.pages) ? o.pages : []).filter(p => p && typeof p.url === 'string').map(p => ({name: typeof p.name === 'string' ? p.name : '', url: p.url}))}; } catch (e) { return {url: '', clean: true, token: '', name: '', pages: []}; } };
 const haSave = o => { try { STNative.storage.setItem(HA_KEY, JSON.stringify(o)); } catch (e) { /* egal */ } };
+// Alle Seiten des Reiters: zuerst die Hauptadresse (key ''), dann die weiteren; gewählt ist ui.haPage
+function haPages(h) {
+  if (!h.url) return [];
+  return [{key: '', name: h.name || t('ha.main'), url: h.url}].concat(h.pages.map((p, i) => ({key: p.url, name: p.name || t('ha.page', i + 2), url: STCore.haPageUrl(h.url, p.url)})).filter(p => p.url));
+}
+// Seitenleiste über dem Dashboard: nur bei mehr als einer Seite
+function haBar(pages, cur) {
+  const nav = $('#hapages'); nav.hidden = pages.length < 2; nav.textContent = '';
+  if (nav.hidden) return;
+  pages.forEach(p => {
+    const b = el('button', {type: 'button', class: p === cur ? 'on' : '', text: p.name, onclick: () => { ui.haPage = p.key; saveUi(); haSync(); }});
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', p === cur); nav.append(b);
+  });
+  const on = nav.querySelector('.on'); nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+}
+function haAddRow(p) {
+  const row = el('div', {class: 'harow'},
+    el('input', {placeholder: t('ph.name'), value: p.name || '', maxLength: 30, 'data-f': 'name'}),
+    el('input', {placeholder: '/lovelace/2', value: p.url || '', inputMode: 'url', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'data-f': 'url'}),
+    el('button', {type: 'button', text: '✕', title: t('ha.del'), 'aria-label': t('ha.del'), onclick: () => { row.remove(); haNameRow(); }}));
+  $('#ha-rows').append(row); haNameRow();
+  return row;
+}
+const haNameRow = () => { $('#ha-name-row').hidden = !$('#ha-rows').children.length; };      // Name der ersten Seite zählt nur, wenn es mehrere gibt
+const haRowsRead = () => [...$('#ha-rows').children].map(r => ({name: rowVal(r, 'name'), url: rowVal(r, 'url')})).filter(p => p.name || p.url);
+function haFill() { const h = haLoad(); $('#ha-name').value = h.name; $('#ha-rows').textContent = ''; h.pages.forEach(haAddRow); haNameRow(); }
+$('#ha-add').onclick = () => { $('[data-f=name]', haAddRow({})).focus(); };
 function haSync() {
-  const url = haLoad().url, on = ui.tab === 'ha' && ui.tabs.ha && !$('#dlg').open;
-  $('#habox').hidden = !url; $('#hamsg').hidden = !!url; $('#hatext').textContent = t('ha.none');
+  const h = haLoad(), pages = haPages(h), cur = pages.find(p => p.key === ui.haPage) || pages[0], url = cur ? cur.url : '', on = ui.tab === 'ha' && ui.tabs.ha && !$('#dlg').open;
+  $('#habox').hidden = !url; $('#hamsg').hidden = !!url; $('#hatext').textContent = t('ha.none'); haBar(pages, cur);
   if (!on || !url) { STNative.ha.hide(); return; }
   const box = $('#habox'); box.style.height = Math.max(200, Math.floor(window.innerHeight - box.getBoundingClientRect().top)) + 'px';
   const r = box.getBoundingClientRect();
-  try { STNative.ha.show(url, r.left, r.top, r.width, r.height, haLoad().clean); }
+  try { STNative.ha.show(url, r.left, r.top, r.width, r.height, h.clean); }
   catch (e) { $('#habox').hidden = true; $('#hamsg').hidden = false; $('#hatext').textContent = e.message; }
 }
 $('#ha-open').onclick = () => $('#btn-settings').click();

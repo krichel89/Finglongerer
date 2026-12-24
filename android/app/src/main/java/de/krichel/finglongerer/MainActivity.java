@@ -381,12 +381,16 @@ public class MainActivity extends BridgeActivity {
             final int px = Math.round((float) x * d), py = Math.round((float) y * d);
             final int pw = Math.max(1, Math.round((float) w * d)), ph = Math.max(1, Math.round((float) h * d));
             runOnUiThread(() -> {
-                if (web == null) create();
+                final boolean load = web == null || !url.equals(base) || clean != cleanOn;
+                if (load) {
+                    release();          // andere Seite: frische Ansicht, damit Zurück nicht in die vorige Seite führt (Anmeldung bleibt, sie liegt im gemeinsamen Speicher)
+                    create();
+                }
                 CoordinatorLayout.LayoutParams lp = new CoordinatorLayout.LayoutParams(pw, ph);
                 lp.leftMargin = px;
                 lp.topMargin = py;
                 web.setLayoutParams(lp);
-                if (!url.equals(base) || clean != cleanOn) {
+                if (load) {
                     base = url;
                     cleanOn = clean;
                     host = Uri.parse(url).getHost();
@@ -453,7 +457,7 @@ public class MainActivity extends BridgeActivity {
                 /** Darstellungsprozess abgestürzt oder vom System beendet: Ansicht neu anlegen statt die ganze App mitzureißen. */
                 @Override
                 public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
-                    if (v != web) return false;
+                    if (v != web) return true;      // schon ersetzte Ansicht; false würde die App beenden
                     release();
                     base = null;
                     canBack = false;

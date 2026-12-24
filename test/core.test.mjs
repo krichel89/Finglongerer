@@ -36,6 +36,13 @@ const ok = (name) => console.log('ok', ++n, name);
 const call = (p, b) => core.route(p, b);
 
 try {
+  {
+    const U = STCore.haPageUrl, H = 'http://192.168.1.10:8123';
+    assert.equal(U(H + '/lovelace/0?x=1', '/lovelace/heizung'), H + '/lovelace/heizung'); assert.equal(U(H, 'energy'), H + '/energy'); assert.equal(U(H, ' dash-1/a?kiosk '), H + '/dash-1/a?kiosk');
+    assert.equal(U(H, 'https://ha.example.org/x'), 'https://ha.example.org/x');
+    for (const bad of ['', '/', '//boese.example/x', '192.168.1.10:8123/x', 'ha.local/x', 'javascript:alert(1)', 'file:///etc', '/a b', '/' + 'a'.repeat(300)]) assert.equal(U(H, bad), '', bad);
+    assert.equal(U('', '/lovelace/1'), ''); ok('Weitere Home-Assistant-Seiten: Pfad oder ganze Adresse, Unsinn abgelehnt');
+  }
   await assert.rejects(call('/api/config', { speakers: [{ name: 'X', ip: '8.8.8.8' }] }), /Ungültige IP/); ok('öffentliche IP abgelehnt');
 
   // keine Vorgaben: ohne Eintrag gibt es weder Boxen noch Gruppen
