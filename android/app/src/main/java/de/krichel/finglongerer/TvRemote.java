@@ -29,6 +29,7 @@ final class TvRemote {
     // Funktionen, die wir beim Fernseher anmelden: Ping, Tasten, Ein/Aus, Lautstärke, App-Links
     static final int FEATURES = 1 | 2 | 4 | 8 | 32 | 64 | 512;   // 4 = IME (Texteingabe), 8 = Sprache
     static final int DIRECTION_SHORT = 3;
+    static final int IDLE_MS = 16000;
 
     /** Diagnose der Texteingabe: letzte Nachrichten (empfangen "<" / gesendet ">") als Hexwerte. */
     private static final java.util.List<String> LOG = new java.util.ArrayList<String>();
@@ -133,9 +134,9 @@ final class TvRemote {
     static void writeFrame(OutputStream out, byte[] msg) throws IOException {
         W w = new W();
         w.varint(msg.length);
+        w.o.write(msg, 0, msg.length);
         synchronized (out) {
-            out.write(w.bytes());
-            out.write(msg);
+            out.write(w.bytes());      // Länge und Inhalt in einem Stück: getrennt wartet der zweite Teil auf die Bestätigung des ersten (spürbare Verzögerung)
             out.flush();
         }
     }
@@ -191,6 +192,7 @@ final class TvRemote {
         try {
             s.connect(new InetSocketAddress(ip, port), timeoutMs);
             s.setSoTimeout(timeoutMs);
+            s.setTcpNoDelay(true);      // kleine Pakete (Tasten) sofort senden
             s.startHandshake();
             return s;
         } catch (IOException e) {
@@ -345,6 +347,8 @@ final class TvRemote {
         return new W().m(9, w).bytes();
     }
 
+    private static int num(P p, int field) { Long v = p.ints.get(field); return v == null ? 0 : (int) (long) v; }
+
     private static final class Conn {
         final SSLSocket socket;
         final OutputStream out;
@@ -354,7 +358,15 @@ final class TvRemote {
         volatile int started = -1;      // remote_start: 1 = Fernseher an, 0 = Standby, -1 = noch unbekannt
         volatile String error = "";
         volatile int voiceBegin = -1;                  // Sitzungsnummer, wenn der Fernseher die Sprachsuche öffnet
-        volatile int imeCounter, imeFieldCounter;      // vom Fernseher gemeldet, für Texteingabe
+        // Zähler des aktiven Eingabefelds, für Texteingabe. Es gelten die Werte aus remote_ime_key_inject und remote_ime_show_request;
+        // die aus remote_ime_batch_edit nur ersatzweise (z. B. YouTube meldet dort 0). Mit falschen Zählern verwirft der Fernseher den Text.
+        volatile int imeCounter, imeFieldCounter;
+        private boolean hasIme, hasField;              // nur im Lese-Thread benutzt
+        volatile String app = "";                      // Paketname der App im Vordergrund (Diagnose)
+        final java.util.concurrent.atomic.AtomicInteger imeSeq = new java.util.concurrent.atomic.AtomicInteger();   // zählt Meldungen mit neuen gültigen Zählern
+        volatile int features = FEATURES;              // mit dem Fernseher ausgehandelt
+        volatile long lastRx = System.currentTimeMillis();
+        final long opened = lastRx;
 
         Conn(SSLSocket s) throws IOException {
             socket = s;
@@ -362,18 +374,19 @@ final class TvRemote {
             InputStream in = s.getInputStream();
             Thread t = new Thread(() -> {
                 try {
-                    s.setSoTimeout(0);
+                    s.setSoTimeout(IDLE_MS);      // der Fernseher meldet sich alle paar Sekunden (Ping); bleibt er still, ist die Verbindung tot
                     while (!closed) {
                         P p = P.parse(readFrame(in));
+                        lastRx = System.currentTimeMillis();
                         seen.addAll(p.bytes.keySet()); seen.addAll(p.ints.keySet());
                         for (int ty : new int[]{20, 21, 22}) if (p.bytes.containsKey(ty)) log("<", ty, p.bytes.get(ty));
                         if (p.bytes.containsKey(1)) {                       // remote_configure: unsere Funktionen melden
                             P cfg = P.parse(p.bytes.get(1));
                             Long code1 = cfg.ints.get(1);
-                            int features = code1 == null ? FEATURES : (int) (code1 & FEATURES);
+                            features = code1 == null ? FEATURES : (int) (code1 & FEATURES);
                             writeFrame(out, configureReply(features));
                         } else if (p.bytes.containsKey(2)) {                // remote_set_active
-                            writeFrame(out, setActive(FEATURES));
+                            writeFrame(out, setActive(features));
                             ready.countDown();
                         } else if (p.bytes.containsKey(8)) {                // Ping -> Pong
                             P ping = P.parse(p.bytes.get(8));
@@ -385,15 +398,22 @@ final class TvRemote {
                             ready.countDown();
                         } else if (p.bytes.containsKey(20)) {               // remote_ime_key_inject: Eingabefeld hat Fokus
                             P inj = P.parse(p.bytes.get(20));
-                            if (inj.bytes.containsKey(1)) { Long v = P.parse(inj.bytes.get(1)).ints.get(1); imeCounter = v == null ? 0 : (int) (long) v; }
-                            if (inj.bytes.containsKey(2)) { Long v = P.parse(inj.bytes.get(2)).ints.get(1); imeFieldCounter = v == null ? 0 : (int) (long) v; }
-                        } else if (p.bytes.containsKey(22)) {               // remote_ime_show_request
+                            P ai = P.parse(inj.bytes.containsKey(1) ? inj.bytes.get(1) : new byte[0]);
+                            byte[] pkg = ai.bytes.get(12);
+                            app = pkg == null ? "" : new String(pkg, StandardCharsets.UTF_8);
+                            imeCounter = num(ai, 1);                        // auch 0 übernehmen, sonst blieben die Werte der vorigen App stehen
+                            imeFieldCounter = num(P.parse(inj.bytes.containsKey(2) ? inj.bytes.get(2) : new byte[0]), 1);
+                            hasIme = imeCounter != 0;
+                            hasField = imeFieldCounter != 0;
+                            imeSeq.incrementAndGet();
+                        } else if (p.bytes.containsKey(22)) {               // remote_ime_show_request: Feld offen bzw. Inhalt geändert, neuer Feldzähler
                             P req = P.parse(p.bytes.get(22));
-                            if (req.bytes.containsKey(2)) { Long v = P.parse(req.bytes.get(2)).ints.get(1); if (v != null) imeFieldCounter = (int) (long) v; }
-                        } else if (p.bytes.containsKey(21)) {               // remote_ime_batch_edit: Zähler übernehmen, falls noch unbekannt
+                            if (req.bytes.containsKey(2)) { imeFieldCounter = num(P.parse(req.bytes.get(2)), 1); hasField = true; }
+                            imeSeq.incrementAndGet();
+                        } else if (p.bytes.containsKey(21)) {               // remote_ime_batch_edit: nur als Ersatz
                             P be = P.parse(p.bytes.get(21));
-                            if (be.ints.get(1) != null) imeCounter = (int) (long) be.ints.get(1);
-                            if (be.ints.get(2) != null) imeFieldCounter = (int) (long) be.ints.get(2);
+                            if (!hasIme) imeCounter = num(be, 1);
+                            if (!hasField) imeFieldCounter = num(be, 2);
                         } else if (p.bytes.containsKey(30)) {               // remote_voice_begin
                             Long id = P.parse(p.bytes.get(30)).ints.get(1);
                             voiceBegin = id == null ? 0 : (int) (long) id;
@@ -413,6 +433,8 @@ final class TvRemote {
             t.start();
         }
 
+        boolean imeKnown() { return imeCounter != 0 || imeFieldCounter != 0 || imeSeq.get() > 0; }
+
         void send(byte[] msg) throws IOException {
             if (closed) throw new IOException("Verbindung geschlossen");
             writeFrame(out, msg);
@@ -425,7 +447,7 @@ final class TvRemote {
     }
 
     private Conn ensure(String ip) throws IOException {
-        if (conn != null && !conn.closed && ip.equals(connIp)) return conn;
+        if (conn != null && !conn.closed && ip.equals(connIp) && Math.abs(System.currentTimeMillis() - conn.lastRx) < IDLE_MS) return conn;
         disconnect();
         Conn c = new Conn(open(ip, remotePort, 4000));
         try {
@@ -479,23 +501,33 @@ final class TvRemote {
     /** Wurde schon ein Eingabefeld gemeldet? Sonst neu verbinden und bis zu 1,5 s auf die Meldung warten. Antwort "ok" oder "nofield:<Meldungsnummern>". */
     synchronized String probeField(String ip) throws IOException {
         Conn c = ensure(ip);
-        if (c.imeCounter != 0 || c.imeFieldCounter != 0 || c.seen.contains(20)) return "ok";
+        if (c.imeKnown()) return "ok";
         disconnect();
         c = ensure(ip);
         long end = System.currentTimeMillis() + 1500;
-        while (c.imeCounter == 0 && c.imeFieldCounter == 0 && !c.seen.contains(20) && !c.closed && System.currentTimeMillis() < end) {
+        while (!c.imeKnown() && !c.closed && System.currentTimeMillis() < end) {
             try { Thread.sleep(50); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
         }
-        return c.imeCounter != 0 || c.imeFieldCounter != 0 || c.seen.contains(20) ? "ok" : "nofield:" + c.seen;
+        return c.imeKnown() ? "ok" : "nofield:" + c.seen;
     }
 
     /** Inhalt des Eingabefelds auf dem Fernseher setzen. false = der Fernseher hat (noch) kein Eingabefeld gemeldet, nichts gesendet. */
     synchronized boolean text(String ip, String text) throws IOException {
         Conn c = ensure(ip);
-        if (c.imeCounter == 0 && c.imeFieldCounter == 0 && !c.seen.contains(20)) return false;   // der Fernseher kennt keine Texteingabe
+        long wait = c.opened + 1000;                   // frische Verbindung: die Meldung des Felds kommt kurz nach dem Aufbau
+        while (c.imeCounter == 0 && c.imeFieldCounter == 0 && !c.closed && System.currentTimeMillis() < wait) {
+            try { Thread.sleep(20); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
+        if (!c.imeKnown()) return false;               // der Fernseher kennt keine Texteingabe
         byte[] ed = textEdit(c.imeCounter, c.imeFieldCounter, text == null ? "" : text);
         log(">", 21, P.parse(ed).bytes.get(21));
+        int seq = c.imeSeq.get();
         sendTo(ip, ed);
+        // Der Fernseher vergibt danach neue Zähler; ohne sie ginge das nächste Zeichen verloren. Manche Apps (YouTube) melden nichts: kurz warten genügt.
+        long end = System.currentTimeMillis() + 200;
+        while (c.imeSeq.get() == seq && !c.closed && System.currentTimeMillis() < end) {
+            try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
         return true;
     }
 
@@ -544,6 +576,11 @@ final class TvRemote {
 
     void launch(String ip, String link) throws IOException {
         sendTo(ip, appLink(link));
+    }
+
+    /** Eine Zeile für die Diagnose: App im Vordergrund und aktuelle Zähler. */
+    synchronized String status() {
+        return conn == null || conn.closed ? "keine Verbindung\n" : "App " + conn.app + ", Zähler " + conn.imeCounter + "/" + conn.imeFieldCounter + "\n";
     }
 
     synchronized void disconnect() {

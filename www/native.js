@@ -55,7 +55,18 @@
   // Google TV: Aufrufe an die Android-Brücke (window.STTv); Antwort "ok" oder "ERR:art[:text]"
   function tvCall(fn, ...args) {
     if (!window.STTv) throw new Error(window.STI18n.t(lang(), 'err.nativeOnly'));
-    const r = String(window.STTv[fn](...args));
+    return tvResult(fn, String(window.STTv[fn](...args)));
+  }
+  // Tasten und Text laufen im Hintergrund der App (der Reihe nach), die Antwort kommt über STTvDone zurück
+  const tvWait = new Map();
+  let tvId = 0;
+  window.STTvDone = (id, r) => { const done = tvWait.get(id); tvWait.delete(id); if (done) done(String(r)); };
+  async function tvRun(fn, ip, arg) {
+    if (!window.STTv) throw new Error(window.STI18n.t(lang(), 'err.nativeOnly'));
+    const r = await new Promise(done => { const id = ++tvId; tvWait.set(id, done); window.STTv.call(id, fn, ip, String(arg == null ? '' : arg)); });
+    return tvResult(fn, r);
+  }
+  function tvResult(fn, r) {
     if (r === 'ok' || r.startsWith('nofield') || (fn === 'scan' && !r.startsWith('ERR:'))) return r;
     const m = /^ERR:(\w+)(?::([\s\S]*))?$/.exec(r) || [], T = (k, a) => window.STI18n.t(lang(), k, a);
     if (m[1] === 'net') throw new Error(T('err.tvNet'));
@@ -67,10 +78,10 @@
   }
   const tv = {
     pairStart: async ip => tvCall('pairStart', ip), pairFinish: async code => tvCall('pairFinish', code),
-    connect: async ip => tvCall('connect', ip), power: async (ip, on) => tvCall('power', ip, !!on), wake: async mac => tvCall('wake', mac),
+    connect: ip => tvRun('connect', ip), power: (ip, on) => tvRun('power', ip, on ? 1 : 0), wake: async mac => tvCall('wake', mac),
     // Zeilen "ip TAB name TAB mac" -> [{ip, name, mac}]
     scan: async prefix => tvCall('scan', prefix || '').split('\n').filter(Boolean).map(l => { const f = l.split('\t'); return {ip: f[0], name: f[1] || 'Google TV', mac: f[2] || ''}; }),
-    info: () => { try { const f = String(window.STTv.lastInfo()).split('\t'); return {name: f[0] || '', mac: f[1] || ''}; } catch (e) { return {name: '', mac: ''}; } }, key: async (ip, code) => tvCall('key', ip, code), text: async (ip, txt) => tvCall('text', ip, txt), kbProbe: async ip => tvCall('kbProbe', ip), keyPress: async (ip, code) => tvCall('keyPress', ip, code), imeLog: async () => String(window.STTv && window.STTv.imeLog ? window.STTv.imeLog() : ''), keyd: async (ip, code, dir) => tvCall('keyd', ip, code, dir), voice: async (ip, on) => tvCall('voice', ip, !!on), launch: async (ip, link) => tvCall('launch', ip, link)
+    info: () => { try { const f = String(window.STTv.lastInfo()).split('\t'); return {name: f[0] || '', mac: f[1] || ''}; } catch (e) { return {name: '', mac: ''}; } }, key: (ip, code) => tvRun('key', ip, code), text: (ip, txt) => tvRun('text', ip, txt), kbProbe: ip => tvRun('kbProbe', ip), keyPress: (ip, code) => tvRun('keyPress', ip, code), imeLog: async () => String(window.STTv && window.STTv.imeLog ? window.STTv.imeLog() : ''), keyDown: (ip, code) => tvRun('keyDown', ip, code), keyUp: (ip, code) => tvRun('keyUp', ip, code), voice: async (ip, on) => tvCall('voice', ip, !!on), launch: async (ip, link) => tvCall('launch', ip, link)
   };
   // Home Assistant: natives WebView über dem Platzhalter des Reiters (window.STHa); Ort in CSS-Pixeln
   const ha = {

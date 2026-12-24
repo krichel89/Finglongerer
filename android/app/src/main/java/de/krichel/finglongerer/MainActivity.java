@@ -146,6 +146,40 @@ public class MainActivity extends BridgeActivity {
     /** Brücke zum Google TV (Android-TV-Fernbedienungsprotokoll): koppeln, Tasten senden, Apps starten. Antwort "ok" oder "ERR:art[:text]". Nur Adressen des Heimnetzes. */
     public class TvBridge {
         private TvRemote remote;
+        private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+        /**
+         * Befehle nacheinander im Hintergrund ausführen, damit die Oberfläche nicht auf den Fernseher wartet.
+         * Das Ergebnis geht an window.STTvDone(id, antwort).
+         */
+        @JavascriptInterface
+        public void call(int id, String fn, String ip, String arg) {
+            final long t = System.currentTimeMillis();
+            try {
+                worker.execute(() -> {
+                    String r;
+                    try { r = run(fn, ip, arg == null ? "" : arg, System.currentTimeMillis() - t); } catch (Exception e) { r = fail(e); }
+                    final String js = "window.STTvDone&&window.STTvDone(" + id + "," + org.json.JSONObject.quote(r) + ")";
+                    runOnUiThread(() -> { if (getBridge() != null && getBridge().getWebView() != null) getBridge().getWebView().evaluateJavascript(js, null); });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException e) { /* App wird beendet */ }
+        }
+
+        private String run(String fn, String ip, String arg, long waited) {
+            switch (fn) {
+                case "key": return waited > 3000 ? "ERR:net" : key(ip, Integer.parseInt(arg));      // Fernseher war nicht erreichbar: alte Tastendrücke nicht nachholen
+                case "keyDown": return keyd(ip, Integer.parseInt(arg), 1);
+                case "keyUp": return keyd(ip, Integer.parseInt(arg), 2);
+                case "keyPress": return keyPress(ip, Integer.parseInt(arg));
+                case "text": return text(ip, arg);
+                case "kbProbe": return kbProbe(ip);
+                case "connect": return connect(ip);
+                case "power": return power(ip, "1".equals(arg));
+                default: return "ERR:other:" + fn;
+            }
+        }
+
+        void shutdown() { worker.shutdown(); }
 
         private synchronized TvRemote remote() throws Exception {
             if (remote == null) {
@@ -175,21 +209,18 @@ public class MainActivity extends BridgeActivity {
             try { remote().pairFinish(code); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
-        @JavascriptInterface
-        public String connect(String ip) {
+        private String connect(String ip) {
             if (!lan(ip)) return "ERR:ip";
             try { remote().connect(ip); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
-        @JavascriptInterface
-        public String key(String ip, int code) {
+        private String key(String ip, int code) {
             if (!lan(ip)) return "ERR:ip";
             if (code < 1 || code > 400) return "ERR:other:Taste";
             try { remote().key(ip, code); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
-        @JavascriptInterface
-        public String keyd(String ip, int code, int dir) {
+        private String keyd(String ip, int code, int dir) {
             if (!lan(ip)) return "ERR:ip";
             if (code < 1 || code > 400 || dir < 1 || dir > 3) return "ERR:other:Taste";
             try { remote().keyDir(ip, code, dir); return "ok"; } catch (Exception e) { return fail(e); }
@@ -252,8 +283,7 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        @JavascriptInterface
-        public String text(String ip, String text) {
+        private String text(String ip, String text) {
             if (!lan(ip)) return "ERR:ip";
             if (text == null || text.length() > 200) return "ERR:other:Text";
             try { return remote().text(ip, text) ? "ok" : "nofield"; } catch (Exception e) { return fail(e); }
@@ -299,25 +329,26 @@ public class MainActivity extends BridgeActivity {
 
         /** Letzte Texteingabe-Nachrichten des Fernsehers (Diagnose). */
         @JavascriptInterface
-        public String imeLog() { return TvRemote.logText(); }
+        public String imeLog() {
+            String st = "";
+            try { st = remote().status(); } catch (Exception e) { /* noch keine Identität */ }
+            return st + TvRemote.logText();
+        }
 
         /** Taste drücken und loslassen wie eine Tastatur (z. B. Rücktaste). */
-        @JavascriptInterface
-        public String keyPress(String ip, int code) {
+        private String keyPress(String ip, int code) {
             if (!lan(ip)) return "ERR:ip";
             if (code < 1 || code > 400) return "ERR:other:Taste";
             try { remote().keyPress(ip, code); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
         /** Eingabefeld am Fernseher prüfen (ggf. neu verbinden); "ok" oder "nofield:<Meldungsnummern>". */
-        @JavascriptInterface
-        public String kbProbe(String ip) {
+        private String kbProbe(String ip) {
             if (!lan(ip)) return "ERR:ip";
             try { return remote().probeField(ip); } catch (Exception e) { return fail(e); }
         }
 
-        @JavascriptInterface
-        public String power(String ip, boolean on) {
+        private String power(String ip, boolean on) {
             if (!lan(ip)) return "ERR:ip";
             try { remote().power(ip, on); return "ok"; } catch (Exception e) { return fail(e); }
         }
@@ -359,6 +390,7 @@ public class MainActivity extends BridgeActivity {
      * Links auf andere Rechner öffnen im Browser des Handys.
      */
     private HaBridge haBridge;
+    private TvBridge tvBridge;
 
     public class HaBridge {
         private WebView web;
@@ -494,7 +526,7 @@ public class MainActivity extends BridgeActivity {
         getBridge().getWebView().addJavascriptInterface(new ShareBridge(), "STShare");
         getBridge().getWebView().addJavascriptInterface(new TcpBridge(), "STTcp");
         getBridge().getWebView().addJavascriptInterface(new DeviceBridge(), "STDevice");
-        getBridge().getWebView().addJavascriptInterface(new TvBridge(), "STTv");
+        getBridge().getWebView().addJavascriptInterface((tvBridge = new TvBridge()), "STTv");
         getBridge().getWebView().addJavascriptInterface((haBridge = new HaBridge()), "STHa");
         remember(getIntent());
         java.io.File[] old = new java.io.File(getCacheDir(), "export").listFiles();      // geteilte Sicherungen (mit Token) nicht liegen lassen
@@ -529,6 +561,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         if (haBridge != null) haBridge.release();
+        if (tvBridge != null) tvBridge.shutdown();
         super.onDestroy();
     }
 
