@@ -156,7 +156,7 @@ public class MainActivity extends BridgeActivity {
         public void call(int id, String fn, String ip, String arg) {
             final long t = System.currentTimeMillis();
             try {
-                worker.execute(() -> {
+                (fn.startsWith("bt") ? btWorker : worker).execute(() -> {
                     String r;
                     try { r = run(fn, ip, arg == null ? "" : arg, System.currentTimeMillis() - t); } catch (Exception e) { r = fail(e); }
                     final String js = "window.STTvDone&&window.STTvDone(" + id + "," + org.json.JSONObject.quote(r) + ")";
@@ -171,15 +171,70 @@ public class MainActivity extends BridgeActivity {
                 case "keyDown": return keyd(ip, Integer.parseInt(arg), 1);
                 case "keyUp": return keyd(ip, Integer.parseInt(arg), 2);
                 case "del": return del(ip, arg);
-                case "test": return test(ip, arg);
                 case "text": return text(ip, arg);
                 case "connect": return connect(ip);
                 case "power": return power(ip, "1".equals(arg));
+                case "btPair": case "btConnect": case "btType": return bt(fn, arg);
                 default: return "ERR:other:" + fn;
             }
         }
 
-        void shutdown() { worker.shutdown(); }
+        // Handy als Bluetooth-Tastatur; eigener Hintergrund-Thread, damit das Verbinden die Fernbedienungstasten nicht aufhält
+        private final java.util.concurrent.ExecutorService btWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        private volatile BtKeyboard bt;
+
+        /** btPair: Handy als Tastatur sichtbar machen; btConnect: mit dem gekoppelten Fernseher verbinden; btType: Tasten senden (Zahlen mit Komma getrennt). */
+        private String bt(String fn, String arg) {
+            if (android.os.Build.VERSION.SDK_INT < 28) return "ERR:bt:none";
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                String[] need = {Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE};
+                for (String p : need) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
+                    if (fn.equals("btPair")) runOnUiThread(() -> requestPermissions(need, 78));
+                    return "ERR:bt:perm";
+                }
+            }
+            try {
+                if (bt == null) bt = new BtKeyboard(MainActivity.this);
+                switch (fn) {
+                    case "btPair":
+                        bt.pair();
+                        runOnUiThread(() -> startActivity(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180)));
+                        break;
+                    case "btConnect": bt.connect(); break;
+                    default:
+                        if (!arg.matches("^\\d{1,5}(,\\d{1,5}){0,299}$")) return "ERR:other:Text";
+                        String[] a = arg.split(",");
+                        int[] keys = new int[a.length];
+                        for (int i = 0; i < a.length; i++) keys[i] = Integer.parseInt(a[i]);
+                        bt.type(keys);
+                }
+                return "ok";
+            } catch (Exception e) {
+                String m = String.valueOf(e.getMessage());
+                return m.startsWith("BT:") ? "ERR:bt:" + m.substring(3) : "ERR:other:" + m;
+            }
+        }
+
+        /** Stand der Bluetooth-Tastatur: "connected", "known" (gekoppelt, nicht verbunden) oder "". */
+        @JavascriptInterface
+        public String btState() { BtKeyboard b = bt; return b == null ? "" : b.connected() ? "connected" : b.known() ? "known" : ""; }
+
+        /** Nach dem Dialog „Handy sichtbar machen“ wieder anmelden, falls Android die Tastatur dabei abgemeldet hat. */
+        void btResume() {
+            BtKeyboard b = bt;
+            if (b != null && b.pairing()) btWorker.execute(() -> { try { Thread.sleep(800); b.start(); } catch (Exception e) { /* steht in der Diagnose */ } });
+        }
+
+        void btPause() {
+            BtKeyboard b = bt;
+            if (b != null && !b.pairing()) btWorker.execute(b::pause);
+        }
+
+        void shutdown() {
+            worker.shutdown();
+            btWorker.execute(() -> { if (bt != null) bt.close(); });
+            btWorker.shutdown();
+        }
 
         private synchronized TvRemote remote() throws Exception {
             if (remote == null) {
@@ -332,15 +387,7 @@ public class MainActivity extends BridgeActivity {
         public String imeLog() {
             String st = "";
             try { st = remote().status(); } catch (Exception e) { /* noch keine Identität */ }
-            return testInfo + st + TvRemote.logText();
-        }
-
-        private volatile String testInfo = "";      // Zeilen des letzten Texttests, stehen oben in der Diagnose
-
-        /** Text- bzw. Löschwege am Fernseher durchprobieren (Einstellungen → Google TV). */
-        private String test(String ip, String arg) {
-            if (!lan(ip)) return "ERR:ip";
-            try { if ("del".equals(arg)) remote().testDelete(ip); else testInfo = remote().testText(ip); return "ok"; } catch (Exception e) { return fail(e); }
+            return st + (bt == null ? "" : bt.logText()) + TvRemote.logText();
         }
 
         /** Zeichen im Eingabefeld des Fernsehers löschen; arg = "Anzahl,Länge des gesendeten Textes". */
@@ -559,6 +606,13 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         if (haBridge != null) haBridge.active(true);
+        if (tvBridge != null) tvBridge.btResume();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        if (tvBridge != null) tvBridge.btPause();
     }
 
     @Override

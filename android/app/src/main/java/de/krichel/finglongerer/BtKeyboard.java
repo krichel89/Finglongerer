@@ -1,0 +1,247 @@
+package de.krichel.finglongerer;
+
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothHidDevice;
+import android.bluetooth.BluetoothHidDeviceAppSdpSettings;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+
+import androidx.annotation.RequiresApi;
+import androidx.core.content.ContextCompat;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Das Handy als Bluetooth-Tastatur (HID-Gerät) am Fernseher. Nötig für Apps mit eigener Bildschirmtastatur (YouTube, Netflix, ARD):
+ * Dort kommen über die WLAN-Fernbedienung nur Ziffern, Löschen und die Steuertasten an, keine Buchstaben.
+ * Android meldet die Tastatur ab, sobald die App im Hintergrund ist; start() meldet sie wieder an.
+ * Die Bluetooth-Berechtigung prüft der Aufrufer (MainActivity).
+ */
+@RequiresApi(28)
+@SuppressLint("MissingPermission")
+final class BtKeyboard {
+    /** Tastatur im üblichen 8-Byte-Format: Umschalttasten, frei, sechs Tasten. Kennung 1 gilt auch im Boot-Modus. */
+    private static final byte[] DESCRIPTOR = bytes(
+        0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,                                            // Tastatur, Kennung 1
+        0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,   // Umschalttasten
+        0x95, 0x01, 0x75, 0x08, 0x81, 0x01,                                                        // freies Byte
+        0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02,                    // Leuchten (vom Fernseher)
+        0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
+        0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,   // sechs Tasten
+        0xC0);
+    private static final int REPORT_ID = 1;
+
+    private static byte[] bytes(int... v) {
+        byte[] b = new byte[v.length];
+        for (int i = 0; i < v.length; i++) b[i] = (byte) v[i];
+        return b;
+    }
+
+    private final Context ctx;
+    private final BluetoothAdapter adapter;
+    private final SharedPreferences prefs;
+    private final ExecutorService callbacks = Executors.newSingleThreadExecutor();
+    private final List<String> log = new ArrayList<>();
+    private BluetoothHidDevice hid;
+    private BluetoothDevice host;            // verbundener Fernseher
+    private boolean registered, asking, receiving;
+    private volatile long pairUntil;         // bis dahin gilt ein neu verbundenes Gerät als der Fernseher
+
+    BtKeyboard(Context c) {
+        ctx = c.getApplicationContext();
+        BluetoothManager m = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+        adapter = m == null ? null : m.getAdapter();
+        prefs = ctx.getSharedPreferences("btkeyboard", Context.MODE_PRIVATE);
+    }
+
+    private synchronized void note(String s) {
+        log.add(s);
+        while (log.size() > 40) log.remove(0);
+        notifyAll();
+    }
+
+    synchronized String logText() {
+        StringBuilder b = new StringBuilder("Bluetooth: " + (registered ? "angemeldet" : "nicht angemeldet") + ", " + (host != null ? "verbunden" : "nicht verbunden") + "\n");
+        for (String l : log) b.append("BT ").append(l).append('\n');
+        return b.toString();
+    }
+
+    synchronized boolean connected() { return host != null; }
+
+    boolean known() { return prefs.getString("host", null) != null; }
+
+    boolean pairing() { return System.currentTimeMillis() < pairUntil; }
+
+    private final BluetoothProfile.ServiceListener service = new BluetoothProfile.ServiceListener() {
+        @Override
+        public void onServiceConnected(int profile, BluetoothProfile p) {
+            synchronized (BtKeyboard.this) { hid = (BluetoothHidDevice) p; asking = false; }
+            note("Dienst bereit");
+        }
+
+        @Override
+        public void onServiceDisconnected(int profile) {
+            synchronized (BtKeyboard.this) { hid = null; host = null; registered = false; asking = false; }
+            note("Dienst beendet");
+        }
+    };
+
+    private final BluetoothHidDevice.Callback callback = new BluetoothHidDevice.Callback() {
+        @Override
+        public void onAppStatusChanged(BluetoothDevice device, boolean on) {
+            synchronized (BtKeyboard.this) { registered = on; if (!on) host = null; }
+            note(on ? "angemeldet" : "abgemeldet");
+        }
+
+        @Override
+        public void onConnectionStateChanged(BluetoothDevice device, int state) {
+            synchronized (BtKeyboard.this) {
+                if (state == BluetoothProfile.STATE_CONNECTED && ours(device)) {
+                    host = device;
+                    prefs.edit().putString("host", device.getAddress()).apply();
+                    pairUntil = 0;
+                } else if (device.equals(host) && state != BluetoothProfile.STATE_CONNECTED) host = null;
+            }
+            note("Verbindung " + state);          // 0 getrennt, 1 verbindet, 2 verbunden, 3 trennt
+        }
+
+        @Override
+        public void onGetReport(BluetoothDevice device, byte type, byte id, int size) {
+            if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) hid().replyReport(device, type, id, new byte[8]);
+            else hid().reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ);
+        }
+
+        @Override
+        public void onSetReport(BluetoothDevice device, byte type, byte id, byte[] data) {
+            hid().reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS);      // Leuchten: nichts zu tun
+        }
+
+        @Override
+        public void onVirtualCableUnplug(BluetoothDevice device) { note("vom Fernseher entfernt"); }
+    };
+
+    /** Nur der gemerkte Fernseher zählt (sonst ginge Text an ein anderes gekoppeltes Gerät, etwa einen PC); beim Koppeln das neue Gerät. */
+    private boolean ours(BluetoothDevice d) { return pairing() || d.getAddress().equals(prefs.getString("host", null)); }
+
+    private synchronized BluetoothHidDevice hid() { return hid; }
+
+    /** Neu gekoppelt: manche Fernseher verbinden sich danach nicht von selbst, dann verbindet das Handy. */
+    private final BroadcastReceiver bonded = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            int st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0);
+            note("Kopplung " + st);              // 10 keine, 11 läuft, 12 gekoppelt
+            if (st != BluetoothDevice.BOND_BONDED || d == null || !pairing()) return;
+            callbacks.execute(() -> {
+                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                BluetoothHidDevice h = hid();
+                if (h != null && pairing() && !connected()) note("verbinde: " + h.connect(d));
+            });
+        }
+    };
+
+    private interface Check { boolean ok(); }
+
+    private synchronized boolean await(Check c, int ms) throws IOException {
+        long end = System.currentTimeMillis() + ms;
+        while (!c.ok()) {
+            long left = end - System.currentTimeMillis();
+            if (left <= 0) return false;
+            try { wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException("Unterbrochen"); }
+        }
+        return true;
+    }
+
+    /** Tastatur beim Bluetooth-Dienst des Handys anmelden. */
+    synchronized void start() throws IOException {
+        if (adapter == null) throw new IOException("BT:none");
+        if (!adapter.isEnabled()) throw new IOException("BT:off");
+        if (hid == null && !asking) {
+            asking = true;
+            if (!adapter.getProfileProxy(ctx, service, BluetoothProfile.HID_DEVICE)) { asking = false; throw new IOException("BT:none"); }
+        }
+        if (!await(() -> hid != null, 3000)) { asking = false; throw new IOException("BT:none"); }
+        if (registered) return;
+        BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings("Finglongerer", "Tastatur", "Finglongerer", BluetoothHidDevice.SUBCLASS1_KEYBOARD, DESCRIPTOR);
+        boolean r = hid.registerApp(sdp, null, null, callbacks, callback);
+        note("anmelden: " + r);
+        if (!await(() -> registered, 3000)) throw new IOException("BT:reg");
+    }
+
+    /** Zum Koppeln bereit machen; danach muss das Handy noch sichtbar geschaltet und am Fernseher ausgewählt werden. */
+    void pair() throws IOException {
+        start();
+        synchronized (this) {
+            if (!receiving) {
+                ContextCompat.registerReceiver(ctx, bonded, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED);
+                receiving = true;
+            }
+            host = null;                         // auf eine neue Verbindung warten
+        }
+        pairUntil = System.currentTimeMillis() + 180000;
+    }
+
+    /** Mit dem gemerkten Fernseher verbinden. */
+    synchronized void connect() throws IOException {
+        start();
+        if (host != null) return;
+        String a = prefs.getString("host", null);
+        if (a == null) throw new IOException("BT:pair");
+        BluetoothDevice d = adapter.getRemoteDevice(a);
+        if (d.getBondState() != BluetoothDevice.BOND_BONDED) throw new IOException("BT:pair");
+        note("verbinde: " + hid.connect(d));
+        if (!await(() -> host != null, 7000)) throw new IOException("BT:conn");
+    }
+
+    /** Tasten nacheinander drücken und loslassen; je Zeichen Umschalttasten * 256 + Tastennummer (HID). */
+    void type(int[] keys) throws IOException {
+        connect();
+        for (int k : keys) {
+            byte[] r = new byte[8];
+            r[0] = (byte) (k >> 8);
+            r[2] = (byte) k;
+            report(r);
+            report(new byte[8]);
+        }
+    }
+
+    private void report(byte[] r) throws IOException {
+        for (int i = 0; i < 20; i++) {
+            BluetoothHidDevice h;
+            BluetoothDevice d;
+            synchronized (this) { h = hid; d = host; }
+            if (h == null || d == null) throw new IOException("BT:conn");
+            boolean sent = h.sendReport(d, REPORT_ID, r);
+            try { Thread.sleep(12); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException("Unterbrochen"); }
+            if (sent) return;
+        }
+        throw new IOException("BT:conn");
+    }
+
+    /** App im Hintergrund: abmelden, damit am Fernseher wieder die Bildschirmtastatur erscheint. */
+    synchronized void pause() {
+        if (hid != null && registered) try { hid.unregisterApp(); } catch (RuntimeException e) { note("abmelden: " + e.getMessage()); }
+        registered = false;
+        host = null;
+    }
+
+    synchronized void close() {
+        pause();
+        if (receiving) { ctx.unregisterReceiver(bonded); receiving = false; }
+        if (hid != null) adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid);
+        hid = null;
+        callbacks.shutdown();
+    }
+}

@@ -6,6 +6,12 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const STCore = require('../www/core.js');
 
+// Bluetooth-Tastatur: Tastennummern nach USB-HID (a = 4, z = 29, 1 = 30, 0 = 39, Leertaste = 44), Umschalttaste = 512
+assert.deepEqual(STCore.btKeys('aZ1 0', false), [4, 541, 30, 44, 39]);
+assert.deepEqual(STCore.btKeys('yz', true), [29, 28], 'deutsche Belegung: y und z getauscht');
+assert.deepEqual(STCore.btKeys('äß', true), [52, 45]); assert.deepEqual(STCore.btKeys('äßé', false), [4, 22, 22, 8]);
+assert.deepEqual(STCore.btKeys('😀', false), [], 'nicht tippbares Zeichen entfällt');
+
 const mocks = [['127.0.0.2', 'Alpha', 'DEV-A'], ['127.0.0.3', 'Bravo', 'DEV-B']]
   .map(a => spawn('python3', [new URL('./mock_st.py', import.meta.url).pathname, ...a], { stdio: 'ignore' }));
 const stop = () => mocks.forEach(m => m.kill());

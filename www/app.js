@@ -543,7 +543,7 @@ $('#btn-settings').onclick = () => {
   cfg.speakers.forEach((sp, i) => { if (sp.ip) rs.append(el('option', {value: i, text: sp.name})); });
   $('#reboot-go').disabled = !rs.options.length;
   if (!$('#scan-net').value.trim()) $('#scan-net').value = netPrefix();
-  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; haFill(); plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
+  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; haFill(); plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; $('#bt-on').checked = btLoad().on; $('#bt-de').checked = btLoad().de; btSay(''); tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
   setStab(ui.tab); $('#dlg').showModal(); haSync();
 };
 $('#reboot-go').onclick = async e => {
@@ -679,6 +679,9 @@ document.addEventListener('keydown', ev => {
 const TV_KEY = 'finglongerer.tv';
 const IP_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 const tvLoad = () => { try { const o = JSON.parse(STNative.storage.getItem(TV_KEY) || '{}'); return {ip: IP_RE.test(o.ip || '') ? o.ip : '', paired: !!o.paired, mac: /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(o.mac || '') ? o.mac : ''}; } catch (e) { return {ip: '', paired: false, mac: ''}; } };
+const BT_KEY = 'finglongerer.bt';       // Bluetooth-Tastatur: on = benutzen, de = Fernseher hat die deutsche Tastenbelegung
+const btLoad = () => { try { const o = JSON.parse(STNative.storage.getItem(BT_KEY) || '{}'); return {on: o.on === true, de: o.de === true}; } catch (e) { return {on: false, de: false}; } };
+const btSave = o => { try { STNative.storage.setItem(BT_KEY, JSON.stringify(Object.assign(btLoad(), o))); } catch (e) { /* egal */ } };
 const tvSave = o => { try { STNative.storage.setItem(TV_KEY, JSON.stringify(o)); } catch (e) { /* egal */ } };
 let tvMac = '';
 // Suchbereich (/24): eingetragen, sonst aus schon bekannten Geräten (Fernseher, Boxen), sonst leer = Netz des Handys
@@ -853,17 +856,25 @@ $('#tabs').addEventListener('click', ev => { const b = ev.target.closest('.tab')
 // Text am Handy eintippen, Enter: wird in das Feld getippt, das auf dem Fernseher gerade Fokus hat, danach Enter
 // Texteingabe: jede Änderung wird als ganzer Feldinhalt an das Eingabefeld des Fernsehers geschickt (wie die Google-TV-App).
 // Am Fernseher muss das Feld offen sein (OK auf dem Suchfeld). Ob es das ist, meldet er nicht in jeder App (YouTube nicht).
-const tvText = {live: true, sent: '', timer: 0, chain: Promise.resolve()};
+const tvText = {live: true, sent: '', timer: 0, bt: null, chain: Promise.resolve()};
 function kbShow() {
   const inp = $('#tv-q'), span = $('#tvbody .kbtxt'); if (!span) return;
   span.textContent = inp.value || t('tv.kbd'); $('#tvbody .kbd').classList.toggle('typing', document.activeElement === inp);
 }
 // Der Fernseher fügt den gesendeten Text an der Cursorstelle ein: nur das Neue senden, Weggefallenes am Ende löschen
+// Der Weg (Bluetooth-Tastatur oder WLAN) wird beim Antippen der Tastatur festgelegt und gilt bis zum nächsten Antippen
+const kbOpen = () => { tvText.bt = btLoad().on ? STNative.tv.btConnect().then(() => true, e => { toast(e.message, true); return false; }) : null; };
 const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
   const ip = tvLoad().ip, prev = tvText.sent;
   let cp = 0; while (cp < prev.length && cp < v.length && prev[cp] === v[cp]) cp++;
   if (cp && /[\uD800-\uDBFF]/.test(prev[cp - 1])) cp--;      // Emoji nicht in der Mitte teilen
+  const bt = await tvText.bt, de = btLoad().de;
+  if (bt) {
+    const keys = STCore.btKeys(prev.slice(cp), de).map(() => 42).concat(STCore.btKeys(v.slice(cp), de));      // 42 = Rücktaste (HID)
+    if (keys.length) await STNative.tv.btType(keys);
+    tvText.sent = v; return;
+  }
   const no = r => { if (r === 'nofield') throw new Error(t('tv.noField')); };
   if (prev.length > cp) no(await STNative.tv.del(ip, prev.length - cp, prev.length));
   tvText.sent = v.slice(0, cp);
@@ -885,7 +896,7 @@ $('#tvbody').addEventListener('submit', ev => {
   clearTimeout(tvText.timer); inp.blur();
   (async () => {
     if (tvText.live) { await tvSend(v); }
-    await STNative.tv.key(ip, 66);
+    if (await tvText.bt) await STNative.tv.btType([40]); else await STNative.tv.key(ip, 66);      // Enter
     inp.value = ''; tvText.sent = ''; kbShow();
   })().catch(e => toast(e.message, true));
 });
@@ -918,7 +929,7 @@ $('#tvbody').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.dataset.tvsettings) { $('#btn-settings').click(); return; }
   if (b.dataset.tvskip) return;      // läuft über Zeiger-Ereignisse (kurz/lang)
-  if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); tvWarm(); return; }
+  if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); tvWarm(); kbOpen(); return; }
   const c = tvLoad();
   if (b.dataset.seq) { seqClick(b); return; }
   if (!(c.ip && c.paired)) return;
@@ -1171,19 +1182,25 @@ async function updFetch() {   // {ver, url}; url '' = keine APK; null = aktuell
   return {ver: tag.replace(/^v/i, ''), url: apk ? apk.browser_download_url : ''};
 }
 let updUrl = '';
-// Tastatur-Test: probiert mehrere Wege nacheinander, das Ergebnis steht am Fernseher
-['text', 'del'].forEach(what => $('#kbtest-' + what).addEventListener('click', ev => {
-  const c = tvLoad(), res = $('#kbtest-res');
-  if (!(c.ip && c.paired)) { res.textContent = t('tv.notPaired'); return; }
-  res.textContent = t('tv.testRun');
-  tvBusy(ev.currentTarget, () => STNative.tv.test(c.ip, what)).then(() => { res.textContent = what === 'del' ? t('tv.testDel') : t('tv.testText'); if (what === 'text') $('#kbdiag').click(); }, e => { res.textContent = e.message; });
-}));
-// Suche in YouTube per Link öffnen, ganz ohne Eingabefeld; hier mit festem Suchwort zum Ausprobieren
-$('#kbtest-yt').addEventListener('click', ev => {
-  const c = tvLoad(), res = $('#kbtest-res');
-  if (!(c.ip && c.paired)) { res.textContent = t('tv.notPaired'); return; }
-  tvBusy(ev.currentTarget, () => STNative.tv.launch(c.ip, 'https://www.youtube.com/results?search_query=' + encodeURIComponent('Käse Test'))).then(() => { res.textContent = t('tv.testYt'); }, e => { res.textContent = e.message; });
+// Handy als Bluetooth-Tastatur: koppeln (am Fernseher bestätigen), dann Probewort
+const btSay = s => { $('#bt-res').textContent = s; };
+let btTimer = 0;
+$('#bt-pair').addEventListener('click', ev => {
+  clearInterval(btTimer); btSay('…');
+  tvBusy(ev.currentTarget, () => STNative.tv.btPair()).then(() => {
+    btSay(t('bt.pairing')); const end = Date.now() + 180000;
+    btTimer = setInterval(() => {
+      if (STNative.tv.btState() === 'connected') { clearInterval(btTimer); btSave({on: true}); $('#bt-on').checked = true; btSay(t('bt.paired')); }
+      else if (Date.now() > end) { clearInterval(btTimer); btSay(t('bt.timeout')); }
+    }, 1000);
+  }, e => btSay(e.message));
 });
+$('#bt-test').addEventListener('click', ev => {
+  btSay(t('bt.run'));
+  tvBusy(ev.currentTarget, () => STNative.tv.btType(STCore.btKeys('Zypern 5', btLoad().de))).then(() => btSay(t('bt.tested')), e => btSay(e.message));
+});
+$('#bt-on').addEventListener('change', e => btSave({on: e.target.checked}));
+$('#bt-de').addEventListener('change', e => btSave({de: e.target.checked}));
 $('#kbdiag').addEventListener('click', async () => {
   const out = $('#kbdiag-res'); out.hidden = false; out.value = '…';
   try { out.value = String(await STNative.tv.imeLog()); out.focus(); out.select(); } catch (e) { out.value = e.message; }

@@ -72,6 +72,7 @@
     if (m[1] === 'net') throw new Error(T('err.tvNet'));
     if (m[1] === 'auth') throw new Error(T('err.tvAuth'));
     if (m[1] === 'ip') throw new Error(T('err.tvIp'));
+    if (m[1] === 'bt') throw new Error(T({perm: 'err.btPerm', off: 'err.btOff', pair: 'err.btPair', conn: 'err.btConn'}[m[2]] || 'err.btNone'));
     if (m[1] === 'mic') throw new Error(T('err.tvMic'));
     if (m[1] === 'code') throw new Error(T('err.tvCode', m[2] || ''));
     throw new Error(T('err.tvOther', m[2] || r));
@@ -81,7 +82,9 @@
     connect: ip => tvRun('connect', ip), power: (ip, on) => tvRun('power', ip, on ? 1 : 0), wake: async mac => tvCall('wake', mac),
     // Zeilen "ip TAB name TAB mac" -> [{ip, name, mac}]
     scan: async prefix => tvCall('scan', prefix || '').split('\n').filter(Boolean).map(l => { const f = l.split('\t'); return {ip: f[0], name: f[1] || 'Google TV', mac: f[2] || ''}; }),
-    info: () => { try { const f = String(window.STTv.lastInfo()).split('\t'); return {name: f[0] || '', mac: f[1] || ''}; } catch (e) { return {name: '', mac: ''}; } }, key: (ip, code) => tvRun('key', ip, code), text: (ip, txt) => tvRun('text', ip, txt), test: (ip, what) => tvRun('test', ip, what), del: (ip, n, len) => tvRun('del', ip, n + ',' + len), imeLog: async () => String(window.STTv && window.STTv.imeLog ? window.STTv.imeLog() : ''), keyDown: (ip, code) => tvRun('keyDown', ip, code), keyUp: (ip, code) => tvRun('keyUp', ip, code), voice: async (ip, on) => tvCall('voice', ip, !!on), launch: async (ip, link) => tvCall('launch', ip, link)
+    info: () => { try { const f = String(window.STTv.lastInfo()).split('\t'); return {name: f[0] || '', mac: f[1] || ''}; } catch (e) { return {name: '', mac: ''}; } }, key: (ip, code) => tvRun('key', ip, code), text: (ip, txt) => tvRun('text', ip, txt), del: (ip, n, len) => tvRun('del', ip, n + ',' + len), 
+    btPair: () => tvRun('btPair', ''), btConnect: () => tvRun('btConnect', ''), btType: keys => tvRun('btType', '', keys.join(',')),
+    btState: () => { try { return String(window.STTv.btState()); } catch (e) { return ''; } }, imeLog: async () => String(window.STTv && window.STTv.imeLog ? window.STTv.imeLog() : ''), keyDown: (ip, code) => tvRun('keyDown', ip, code), keyUp: (ip, code) => tvRun('keyUp', ip, code), voice: async (ip, on) => tvCall('voice', ip, !!on), launch: async (ip, link) => tvCall('launch', ip, link)
   };
   // Home Assistant: natives WebView über dem Platzhalter des Reiters (window.STHa); Ort in CSS-Pixeln
   const ha = {

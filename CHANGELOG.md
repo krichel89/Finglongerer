@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.4
+- Neu, als Versuch: Das Handy meldet sich am Fernseher als Bluetooth-Tastatur an (Einstellungen → Google TV → „Bluetooth-Tastatur“, ab Android 9). Gedacht für YouTube, Netflix und ARD, die über WLAN keine Buchstaben annehmen.
+- Die Testtasten aus 0.41.2 und 0.41.3 sind wieder entfernt.
+
 ## 0.41.3
 - „Text testen“ probiert neue Wege für YouTube, Netflix und ARD: neu verbinden bei offenem Feld, Eingabefeld anfordern, Buchstaben- und Zifferntaste. Danach erscheint die Diagnose von selbst; der Test dauert etwa 10 Sekunden.
 - Neue Testtaste „YouTube-Suche per Link“: öffnet in YouTube die Suchergebnisse zu einem festen Suchwort, ohne Eingabefeld.

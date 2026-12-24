@@ -1002,5 +1002,25 @@
     return {route, sanitize, validIp};
   }
 
-  return {createCore, sanitize, validIp, haPageUrl};
+  // Text als Tasten einer Bluetooth-Tastatur: je Zeichen Umschalttaste (2) * 256 + Tastennummer (USB-HID). Der Fernseher deutet die Nummern
+  // nach seiner Tastenbelegung (US oder deutsch). Ohne eigene Taste wird aus ä/é ein a/e, aus ß ein ss; anderes entfällt.
+  function btKeys(text, de) {
+    const SIGNS = de ? {' ': 44, '.': 55, ',': 54, '-': 56, 'ß': 45, 'ü': 47, 'ö': 51, 'ä': 52, '!': 542, ':': 567, '?': 557} : {' ': 44, '.': 55, ',': 54, '-': 45, "'": 52, '!': 542, ':': 563, '?': 568};
+    const one = ch => {
+      const c = ch.toLowerCase(), shift = c !== ch ? 512 : 0;
+      if (/^[a-z]$/.test(c)) return [shift + 4 + (de && c === 'y' ? 25 : de && c === 'z' ? 24 : c.charCodeAt(0) - 97)];
+      if (/^[1-9]$/.test(c)) return [29 + +c];
+      if (c === '0') return [39];
+      return SIGNS[c] ? [shift + SIGNS[c]] : null;
+    };
+    const out = [];
+    for (const ch of String(text).normalize('NFC')) {
+      const r = one(ch);
+      if (r) out.push(...r);
+      else for (const x of ch.replace('ß', 'ss').normalize('NFD')) out.push(...(one(x) || []));
+    }
+    return out;
+  }
+
+  return {createCore, sanitize, validIp, haPageUrl, btKeys};
 });
