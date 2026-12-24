@@ -170,9 +170,9 @@ public class MainActivity extends BridgeActivity {
                 case "key": return waited > 3000 ? "ERR:net" : key(ip, Integer.parseInt(arg));      // Fernseher war nicht erreichbar: alte Tastendrücke nicht nachholen
                 case "keyDown": return keyd(ip, Integer.parseInt(arg), 1);
                 case "keyUp": return keyd(ip, Integer.parseInt(arg), 2);
-                case "keyPress": return keyPress(ip, Integer.parseInt(arg));
+                case "del": return del(ip, arg);
+                case "test": return test(ip, arg);
                 case "text": return text(ip, arg);
-                case "kbProbe": return kbProbe(ip);
                 case "connect": return connect(ip);
                 case "power": return power(ip, "1".equals(arg));
                 default: return "ERR:other:" + fn;
@@ -335,17 +335,18 @@ public class MainActivity extends BridgeActivity {
             return st + TvRemote.logText();
         }
 
-        /** Taste drücken und loslassen wie eine Tastatur (z. B. Rücktaste). */
-        private String keyPress(String ip, int code) {
+        /** Text- bzw. Löschwege am Fernseher durchprobieren (Einstellungen → Google TV). */
+        private String test(String ip, String arg) {
             if (!lan(ip)) return "ERR:ip";
-            if (code < 1 || code > 400) return "ERR:other:Taste";
-            try { remote().keyPress(ip, code); return "ok"; } catch (Exception e) { return fail(e); }
+            try { if ("del".equals(arg)) remote().testDelete(ip); else remote().testText(ip); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
-        /** Eingabefeld am Fernseher prüfen (ggf. neu verbinden); "ok" oder "nofield:<Meldungsnummern>". */
-        private String kbProbe(String ip) {
+        /** Zeichen im Eingabefeld des Fernsehers löschen; arg = "Anzahl,Länge des gesendeten Textes". */
+        private String del(String ip, String arg) {
             if (!lan(ip)) return "ERR:ip";
-            try { return remote().probeField(ip); } catch (Exception e) { return fail(e); }
+            if (!arg.matches("^\\d{1,3},\\d{1,3}$")) return "ERR:other:Text";
+            String[] a = arg.split(",");
+            try { return remote().delete(ip, Integer.parseInt(a[0]), Integer.parseInt(a[1])) ? "ok" : "nofield"; } catch (Exception e) { return fail(e); }
         }
 
         private String power(String ip, boolean on) {

@@ -852,31 +852,23 @@ TABS.forEach(n => $('#tab-' + n).addEventListener('change', e => { ui.tabs[n] = 
 $('#tabs').addEventListener('click', ev => { const b = ev.target.closest('.tab'); if (b) setTab(b.dataset.tab); });
 // Text am Handy eintippen, Enter: wird in das Feld getippt, das auf dem Fernseher gerade Fokus hat, danach Enter
 // Texteingabe: jede Änderung wird als ganzer Feldinhalt an das Eingabefeld des Fernsehers geschickt (wie die Google-TV-App).
-// Der Fernseher meldet das Feld nur, solange dort die Bildschirmtastatur offen ist (z. B. in der YouTube-Suche OK auf dem Feld).
+// Am Fernseher muss das Feld offen sein (OK auf dem Suchfeld). Ob es das ist, meldet er nicht in jeder App (YouTube nicht).
 const tvText = {live: true, sent: '', timer: 0, chain: Promise.resolve()};
 function kbShow() {
   const inp = $('#tv-q'), span = $('#tvbody .kbtxt'); if (!span) return;
   span.textContent = inp.value || t('tv.kbd'); $('#tvbody .kbd').classList.toggle('typing', document.activeElement === inp);
 }
-const tvNoField = r => toast(t('tv.noField') + (r.includes(':') ? ' [' + r.split(':')[1] + ']' : ''), true);
-// Android-Tastencodes (Ersatzweg ohne Texteingabe-Kanal): a-z 29-54, 0-9 7-16, Leerzeichen 62; Umlaute werden zum Grundbuchstaben
-const keyCodeOf = ch => {
-  const c = ch.toLowerCase().replace('ä', 'a').replace('ö', 'o').replace('ü', 'u').replace('ß', 's');
-  if (c >= 'a' && c <= 'z') return 29 + c.charCodeAt(0) - 97;
-  if (c >= '0' && c <= '9') return 7 + c.charCodeAt(0) - 48;
-  return c === ' ' ? 62 : 0;
-};
-// Der Fernseher fügt den gesendeten Text an der Cursorstelle ein: nur das Neue senden, Löschen als Rücktaste (Taste 67)
+// Der Fernseher fügt den gesendeten Text an der Cursorstelle ein: nur das Neue senden, Weggefallenes am Ende löschen
 const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
   const ip = tvLoad().ip, prev = tvText.sent;
   let cp = 0; while (cp < prev.length && cp < v.length && prev[cp] === v[cp]) cp++;
-  for (let n = prev.length - cp; n > 0; n--) await STNative.tv.keyPress(ip, 67);
+  if (cp && /[\uD800-\uDBFF]/.test(prev[cp - 1])) cp--;      // Emoji nicht in der Mitte teilen
+  const no = r => { if (r === 'nofield') throw new Error(t('tv.noField')); };
+  if (prev.length > cp) no(await STNative.tv.del(ip, prev.length - cp, prev.length));
   tvText.sent = v.slice(0, cp);
   const add = v.slice(cp);
-  if (add && await STNative.tv.text(ip, add) === 'nofield') {      // Fernseher ohne Texteingabe-Kanal: Zeichen als Tastendrücke versuchen
-    for (const ch of add) { const k = keyCodeOf(ch); if (k) await STNative.tv.keyPress(ip, k); }
-  }
+  if (add) no(await STNative.tv.text(ip, add));
   tvText.sent = v;
 }).catch(e => toast(e.message, true)); return tvText.chain; };
 $('#tvbody').addEventListener('input', ev => {
@@ -926,7 +918,7 @@ $('#tvbody').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.dataset.tvsettings) { $('#btn-settings').click(); return; }
   if (b.dataset.tvskip) return;      // läuft über Zeiger-Ereignisse (kurz/lang)
-  if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); STNative.tv.kbProbe(tvLoad().ip).then(r => { if (r !== 'ok') tvNoField(r); }).catch(() => { /* Meldung kommt beim Senden */ }); return; }
+  if (b.dataset.tvkbd) { const inp = $('#tv-q'); inp.value = ''; tvText.sent = ''; tvText.live = true; inp.focus(); kbShow(); tvWarm(); return; }
   const c = tvLoad();
   if (b.dataset.seq) { seqClick(b); return; }
   if (!(c.ip && c.paired)) return;
@@ -1179,6 +1171,13 @@ async function updFetch() {   // {ver, url}; url '' = keine APK; null = aktuell
   return {ver: tag.replace(/^v/i, ''), url: apk ? apk.browser_download_url : ''};
 }
 let updUrl = '';
+// Tastatur-Test: probiert mehrere Wege nacheinander, das Ergebnis steht am Fernseher
+['text', 'del'].forEach(what => $('#kbtest-' + what).addEventListener('click', ev => {
+  const c = tvLoad(), res = $('#kbtest-res');
+  if (!(c.ip && c.paired)) { res.textContent = t('tv.notPaired'); return; }
+  res.textContent = t('tv.testRun');
+  tvBusy(ev.currentTarget, () => STNative.tv.test(c.ip, what)).then(() => { res.textContent = what === 'del' ? t('tv.testDel') : t('tv.testText'); }, e => { res.textContent = e.message; });
+}));
 $('#kbdiag').addEventListener('click', async () => {
   const out = $('#kbdiag-res'); out.hidden = false; out.value = '…';
   try { out.value = String(await STNative.tv.imeLog()); out.focus(); out.select(); } catch (e) { out.value = e.message; }

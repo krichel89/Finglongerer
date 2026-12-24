@@ -4,10 +4,15 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.2
+- Tastatur in YouTube: Der Text geht auch dann raus, wenn der Fernseher kein offenes Feld meldet (YouTube tut das nicht). Die Meldung „kein offenes Eingabefeld“ entfällt.
+- Löschen läuft jetzt über das Eingabefeld des Fernsehers. Wird der Text dadurch nicht kürzer, nimmt die App die Rücktaste.
+- Einstellungen → Google TV → „Tastatur testen“: probiert mehrere Wege für Text und Löschen nacheinander; am Fernseher ist abzulesen, welche ankommen.
+
 ## 0.41.1
 - Google TV, Tasten: Jeder Druck geht jetzt in einem Stück und sofort raus, die Verbindung steht schon beim Öffnen des Reiters, und eine tote Verbindung wird erkannt und erneuert. Die App friert nicht mehr ein, wenn der Fernseher nicht antwortet, und schnelles Tippen verschluckt keine Tasten.
 - Tastatur: Text geht an das Eingabefeld, das der Fernseher als aktiv meldet. Vorher nahm die App teils veraltete Feldnummern; der Fernseher verwarf den Text dann ohne Meldung.
-- Der „Tasten-Modus“ entfällt samt Haken: Er blieb auch für YouTube und Netflix eingeschaltet. Nur wenn der Fernseher gar keine Texteingabe kennt, sendet die App Zeichen von selbst als Tasten.
+- Der „Tasten-Modus“ entfällt samt Haken: Er blieb auch für YouTube und Netflix eingeschaltet.
 - Tastatur-Diagnose zeigt zusätzlich die App im Vordergrund und die aktuellen Zähler.
 
 ## 0.41.0
