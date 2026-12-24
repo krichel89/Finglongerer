@@ -1176,8 +1176,14 @@ let updUrl = '';
   const c = tvLoad(), res = $('#kbtest-res');
   if (!(c.ip && c.paired)) { res.textContent = t('tv.notPaired'); return; }
   res.textContent = t('tv.testRun');
-  tvBusy(ev.currentTarget, () => STNative.tv.test(c.ip, what)).then(() => { res.textContent = what === 'del' ? t('tv.testDel') : t('tv.testText'); }, e => { res.textContent = e.message; });
+  tvBusy(ev.currentTarget, () => STNative.tv.test(c.ip, what)).then(() => { res.textContent = what === 'del' ? t('tv.testDel') : t('tv.testText'); if (what === 'text') $('#kbdiag').click(); }, e => { res.textContent = e.message; });
 }));
+// Suche in YouTube per Link öffnen, ganz ohne Eingabefeld; hier mit festem Suchwort zum Ausprobieren
+$('#kbtest-yt').addEventListener('click', ev => {
+  const c = tvLoad(), res = $('#kbtest-res');
+  if (!(c.ip && c.paired)) { res.textContent = t('tv.notPaired'); return; }
+  tvBusy(ev.currentTarget, () => STNative.tv.launch(c.ip, 'https://www.youtube.com/results?search_query=' + encodeURIComponent('Käse Test'))).then(() => { res.textContent = t('tv.testYt'); }, e => { res.textContent = e.message; });
+});
 $('#kbdiag').addEventListener('click', async () => {
   const out = $('#kbdiag-res'); out.hidden = false; out.value = '…';
   try { out.value = String(await STNative.tv.imeLog()); out.focus(); out.select(); } catch (e) { out.value = e.message; }

@@ -332,13 +332,15 @@ public class MainActivity extends BridgeActivity {
         public String imeLog() {
             String st = "";
             try { st = remote().status(); } catch (Exception e) { /* noch keine Identität */ }
-            return st + TvRemote.logText();
+            return testInfo + st + TvRemote.logText();
         }
+
+        private volatile String testInfo = "";      // Zeilen des letzten Texttests, stehen oben in der Diagnose
 
         /** Text- bzw. Löschwege am Fernseher durchprobieren (Einstellungen → Google TV). */
         private String test(String ip, String arg) {
             if (!lan(ip)) return "ERR:ip";
-            try { if ("del".equals(arg)) remote().testDelete(ip); else remote().testText(ip); return "ok"; } catch (Exception e) { return fail(e); }
+            try { if ("del".equals(arg)) remote().testDelete(ip); else testInfo = remote().testText(ip); return "ok"; } catch (Exception e) { return fail(e); }
         }
 
         /** Zeichen im Eingabefeld des Fernsehers löschen; arg = "Anzahl,Länge des gesendeten Textes". */

@@ -335,6 +335,11 @@ final class TvRemote {
         return new W().m(21, new W().v(1, imeCounter).v(2, fieldCounter).m(3, select).m(3, replace)).bytes();
     }
 
+    /** Den Fernseher bitten, das Eingabefeld zu öffnen (remote_ime_show_request); manche Geräte nehmen erst danach Text an. */
+    static byte[] showRequest(int fieldCounter) {
+        return new W().m(22, new W().m(2, new W().v(1, fieldCounter).s(2, "").v(3, 0).v(4, 0).v(5, 1))).bytes();
+    }
+
     static byte[] appLink(String link) {
         return new W().m(90, new W().s(1, link)).bytes();
     }
@@ -378,8 +383,11 @@ final class TvRemote {
         volatile int features = FEATURES;              // mit dem Fernseher ausgehandelt
         volatile long lastRx = System.currentTimeMillis();
         final long opened = lastRx;
+        volatile int offered = -1;                     // vom Fernseher angebotene Funktionen (Diagnose)
+        volatile int batches;                          // Anzahl der remote_ime_batch_edit-Meldungen (nur für den Test)
 
-        Conn(SSLSocket s) throws IOException {
+        /** fullActive: alle Funktionen als aktiv melden (wie bis 0.41.0) statt nur der ausgehandelten. */
+        Conn(SSLSocket s, boolean fullActive) throws IOException {
             socket = s;
             out = s.getOutputStream();
             InputStream in = s.getInputStream();
@@ -394,10 +402,11 @@ final class TvRemote {
                         if (p.bytes.containsKey(1)) {                       // remote_configure: unsere Funktionen melden
                             P cfg = P.parse(p.bytes.get(1));
                             Long code1 = cfg.ints.get(1);
+                            offered = code1 == null ? -1 : (int) (long) code1;
                             features = code1 == null ? FEATURES : (int) (code1 & FEATURES);
                             writeFrame(out, configureReply(features));
                         } else if (p.bytes.containsKey(2)) {                // remote_set_active
-                            writeFrame(out, setActive(features));
+                            writeFrame(out, setActive(fullActive ? FEATURES : features));
                             ready.countDown();
                         } else if (p.bytes.containsKey(8)) {                // Ping -> Pong
                             P ping = P.parse(p.bytes.get(8));
@@ -426,6 +435,7 @@ final class TvRemote {
                             P be = P.parse(p.bytes.get(21));
                             echoIme = num(be, 1);
                             echoField = num(be, 2);
+                            batches++;
                             if (!hasIme) imeCounter = echoIme;
                             if (!hasField) imeFieldCounter = echoField;
                         } else if (p.bytes.containsKey(30)) {               // remote_voice_begin
@@ -461,10 +471,12 @@ final class TvRemote {
         }
     }
 
-    private Conn ensure(String ip) throws IOException {
+    private Conn ensure(String ip) throws IOException { return ensure(ip, false); }
+
+    private Conn ensure(String ip, boolean fullActive) throws IOException {
         if (conn != null && !conn.closed && ip.equals(connIp) && Math.abs(System.currentTimeMillis() - conn.lastRx) < IDLE_MS) return conn;
         disconnect();
-        Conn c = new Conn(open(ip, remotePort, 4000));
+        Conn c = new Conn(open(ip, remotePort, 4000), fullActive);
         try {
             if (!c.ready.await(6, TimeUnit.SECONDS) || c.closed) {
                 c.close();
@@ -597,17 +609,53 @@ final class TvRemote {
         return new W().m(21, new W().v(1, ime).v(2, field).m(3, new W().m(2, new W().v(1, start).v(2, end).s(3, text)))).bytes();
     }
 
-    /** Jeder Weg schickt einen eigenen Buchstaben: a = gemeldete Zähler, b = Zähler 0/0, c = Zähler aus batch_edit, d = Ersetzen an der Schreibmarke, e = Tastendruck. */
-    synchronized void testText(String ip) throws IOException {
+    /** Für den Test neu verbinden, während das Feld am Fernseher schon offen ist. */
+    private Conn fresh(String ip, boolean fullActive) throws IOException {
+        disconnect();
+        nap(500);
+        Conn c = ensure(ip, fullActive);
+        nap(1500);
+        return c;
+    }
+
+    private static String line(String way, Conn c) {
+        return way + ": Angebot " + c.offered + ", Meldungen " + c.seen + ", Zähler " + c.imeCounter + "/" + c.imeFieldCounter
+            + ", batch " + c.echoIme + "/" + c.echoField + ", App " + c.app + (c.closed ? ", getrennt " + c.error : "") + "\n";
+    }
+
+    /**
+     * Jeder Weg schickt ein eigenes Zeichen: a = bestehende Verbindung, b = neu verbunden, alle Funktionen aktiv gemeldet (wie bis 0.41.0),
+     * c = neu verbunden, nur ausgehandelte Funktionen, d = erst das Eingabefeld anfordern, e = Buchstabentaste drücken und loslassen, 5 = Zifferntaste.
+     * Ein Weg, der scheitert, hält die folgenden nicht auf. Rückgabe: je Weg eine Zeile mit dem Stand der Verbindung.
+     */
+    synchronized String testText(String ip) throws IOException {
+        StringBuilder out = new StringBuilder();
         Conn c = imeConn(ip);
-        log("Test Text " + c.app + " " + c.imeCounter + "/" + c.imeFieldCounter + " batch " + c.echoIme + "/", c.echoField, null);
-        edit(c, ip, textEdit(c.imeCounter, c.imeFieldCounter, "a"), 500);
-        edit(c, ip, textEdit(0, 0, "b"), 500);
-        edit(c, ip, textEdit(c.echoIme, c.echoField, "c"), 500);
-        int at = c.value == null ? 0 : c.value.length();
-        edit(c, ip, replace(c.imeCounter, c.imeFieldCounter, at, at, "d"), 500);
-        send(c, ip, keyInject(33, DIRECTION_SHORT), 300);
-        log("Test Ende, Zeichen im Feld ", c.value == null ? -1 : c.value.length(), null);
+        for (String way : new String[]{"a", "b", "c", "d", "e", "5"}) {
+            try {
+                if (way.equals("b")) c = fresh(ip, true);
+                else if (way.equals("c")) c = fresh(ip, false);
+                else if (c.closed) c = fresh(ip, false);
+                if (way.equals("d")) {
+                    int before = c.batches;
+                    send(c, ip, showRequest(c.imeFieldCounter), 0);
+                    long end = System.currentTimeMillis() + 1500;
+                    while (c.batches == before && !c.closed && System.currentTimeMillis() < end) nap(20);
+                    boolean answered = c.batches != before;
+                    out.append("d: Antwort auf Anforderung ").append(answered ? "ja" : "nein").append('\n');
+                    edit(c, ip, textEdit(answered ? c.echoIme : c.imeCounter, answered ? c.echoField : c.imeFieldCounter, way), 700);
+                } else if (way.equals("e")) {
+                    send(c, ip, keyInject(33, 1), 40);
+                    send(c, ip, keyInject(33, 2), 500);
+                } else if (way.equals("5")) send(c, ip, keyInject(12, DIRECTION_SHORT), 500);
+                else edit(c, ip, textEdit(c.imeCounter, c.imeFieldCounter, way), 700);
+                out.append(line(way, c));
+            } catch (IOException e) {
+                out.append(way).append(": Fehler ").append(e.getMessage()).append('\n');
+            }
+        }
+        disconnect();              // die nächste Taste verbindet wieder normal
+        return out.toString();
     }
 
     /**

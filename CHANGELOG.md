@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.3
+- „Text testen“ probiert neue Wege für YouTube, Netflix und ARD: neu verbinden bei offenem Feld, Eingabefeld anfordern, Buchstaben- und Zifferntaste. Danach erscheint die Diagnose von selbst; der Test dauert etwa 10 Sekunden.
+- Neue Testtaste „YouTube-Suche per Link“: öffnet in YouTube die Suchergebnisse zu einem festen Suchwort, ohne Eingabefeld.
+
 ## 0.41.2
 - Tastatur in YouTube: Der Text geht auch dann raus, wenn der Fernseher kein offenes Feld meldet (YouTube tut das nicht). Die Meldung „kein offenes Eingabefeld“ entfällt.
 - Löschen läuft jetzt über das Eingabefeld des Fernsehers. Wird der Text dadurch nicht kürzer, nimmt die App die Rücktaste.
