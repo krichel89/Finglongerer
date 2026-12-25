@@ -44,6 +44,8 @@ final class BtKeyboard {
         0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,   // sechs Tasten
         0xC0);
     private static final int REPORT_ID = 1;
+    private static final int STABLE_MS = 1500;
+    private static final int SETTLE_MS = 1000;
 
     private static byte[] bytes(int... v) {
         byte[] b = new byte[v.length];
@@ -60,7 +62,7 @@ final class BtKeyboard {
     private BluetoothHidDevice hid;
     private BluetoothDevice host;            // verbundener Fernseher
     private boolean registered, asking, receiving;
-    private boolean leaving;                 // Abmeldung läuft; erst danach darf neu angemeldet werden
+    private long leftAt;                     // wann zuletzt abgemeldet
     private boolean paused;                  // App im Hintergrund: nicht von selbst neu verbinden
     private int drops;                       // zählt Verbindungsabbrüche, damit connect() nicht die volle Zeit wartet
     private int retries;                     // eigene Versuche seit der letzten Verbindung
@@ -110,7 +112,7 @@ final class BtKeyboard {
     private final BluetoothHidDevice.Callback callback = new BluetoothHidDevice.Callback() {
         @Override
         public void onAppStatusChanged(BluetoothDevice device, boolean on) {
-            synchronized (BtKeyboard.this) { registered = on; if (!on) { host = null; leaving = false; } }
+            synchronized (BtKeyboard.this) { registered = on; if (!on) { host = null; leftAt = System.currentTimeMillis(); } }
             note(on ? "angemeldet" : "abgemeldet");
         }
 
@@ -168,7 +170,7 @@ final class BtKeyboard {
 
     /** Nach einem Abbruch oder frischer Kopplung selbst verbinden, höchstens dreimal hintereinander und nur bei offener App. */
     private synchronized void again(BluetoothDevice d) {
-        if (paused || leaving || retries >= 3) return;
+        if (paused || retries >= 3) return;
         retries++;
         try {
             later.schedule(() -> {
@@ -202,18 +204,20 @@ final class BtKeyboard {
         }
         if (!await(() -> hid != null, 3000)) { asking = false; throw new IOException("BT:none"); }
         paused = false;
-        if (!await(() -> !leaving, 2000)) leaving = false;
         if (registered) return;
         BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings("Finglongerer", "Tastatur", "Finglongerer", BluetoothHidDevice.SUBCLASS1_KEYBOARD, DESCRIPTOR);
-        boolean r = hid.registerApp(sdp, null, null, callbacks, callback);
-        note("anmelden: " + r);
-        if (!r) {                                // eine alte Anmeldung steht noch: abräumen und einmal wiederholen
-            hid.unregisterApp();
-            await(() -> false, 700);
-            r = hid.registerApp(sdp, null, null, callbacks, callback);
+        for (int i = 0; i < 3 && !registered; i++) {
+            // Android räumt nach der Abmeldung noch auf und löscht dabei auch eine Anmeldung, die sofort danach kommt (HidDeviceService): kurz warten
+            long left = leftAt + SETTLE_MS - System.currentTimeMillis();
+            if (left > 0) await(() -> false, (int) Math.min(left, SETTLE_MS));
+            if (hid == null) throw new IOException("BT:none");
+            boolean r = hid.registerApp(sdp, null, null, callbacks, callback);
             note("anmelden: " + r);
+            if (r && await(() -> registered, 3000)) return;
+            hid.unregisterApp();                 // alte oder unbeantwortete Anmeldung abräumen
+            await(() -> false, SETTLE_MS);
         }
-        if (!await(() -> registered, 3000)) throw new IOException("BT:reg");
+        if (!registered) throw new IOException("BT:reg");
     }
 
     /** Zum Koppeln bereit machen; danach muss das Handy noch sichtbar geschaltet und am Fernseher ausgewählt werden. */
@@ -232,32 +236,53 @@ final class BtKeyboard {
     /** Mit dem gemerkten Fernseher verbinden. */
     synchronized void connect() throws IOException {
         start();
-        if (host != null) return;
+        if (host != null && System.currentTimeMillis() - lastUp > STABLE_MS) return;
         String a = prefs.getString("host", null);
         if (a == null) throw new IOException("BT:pair");
         BluetoothDevice d = adapter.getRemoteDevice(a);
         if (d.getBondState() != BluetoothDevice.BOND_BONDED) throw new IOException("BT:pair");
-        for (int i = 0; i < 3 && host == null; i++) {
-            if (hid.getConnectionState(d) == BluetoothProfile.STATE_CONNECTED) { host = d; break; }      // der Fernseher war schneller
-            final int before = drops;
-            retries = 3;                         // hier wird schon wiederholt
-            note("verbinde: " + hid.connect(d));
-            await(() -> host != null || drops != before || !registered, 6000);
-            if (host == null) { await(() -> host != null, 1200); if (!registered) start(); }
+        boolean cut = false;                     // der Fernseher nahm an und trennte gleich wieder
+        for (int i = 0; i < 3; i++) {
+            if (host == null) {
+                if (hid.getConnectionState(d) == BluetoothProfile.STATE_CONNECTED) { host = d; lastUp = System.currentTimeMillis(); }      // der Fernseher war schneller
+                else {
+                    final int before = drops;
+                    retries = 3;                 // hier wird schon wiederholt
+                    note("verbinde: " + hid.connect(d));
+                    await(() -> host != null || drops != before || !registered, 5000);
+                }
+            }
+            // Erst eine Verbindung, die kurz hält, zählt: manche Fernseher nehmen an und trennen sofort wieder
+            if (host != null) {
+                if (!await(() -> host == null, STABLE_MS)) { retries = 0; return; }
+                cut = true;
+                note("gleich wieder getrennt");
+            }
+            if (i < 2) await(() -> host != null, 1000 * (i + 1));      // Pause; verbindet der Fernseher selbst, gilt das auch
+            if (!registered) start();
         }
-        if (host == null) throw new IOException("BT:conn");
-        retries = 0;
+        throw new IOException(cut ? "BT:cut" : "BT:conn");
     }
 
     /** Tasten nacheinander drücken und loslassen; je Zeichen Umschalttasten * 256 + Tastennummer (HID). */
     void type(int[] keys) throws IOException {
         connect();
-        for (int k : keys) {
+        int again = 0;
+        for (int i = 0; i < keys.length; i++) {
             byte[] r = new byte[8];
-            r[0] = (byte) (k >> 8);
-            r[2] = (byte) k;
-            report(r);
-            report(new byte[8]);
+            r[0] = (byte) (keys[i] >> 8);
+            r[2] = (byte) keys[i];
+            boolean down = false;
+            try {
+                report(r);
+                down = true;
+                report(new byte[8]);
+            } catch (IOException e) {            // Verbindung verloren: einmal neu aufbauen und bei diesem Zeichen weitermachen
+                if (again++ > 0) throw e;
+                synchronized (this) { host = null; }
+                connect();
+                if (!down) i--;                  // ein gedrücktes Zeichen ist angekommen, nur das Loslassen fehlte
+            }
         }
     }
 
@@ -274,20 +299,14 @@ final class BtKeyboard {
         throw new IOException("BT:conn");
     }
 
-    /** App im Hintergrund: abmelden, damit am Fernseher wieder die Bildschirmtastatur erscheint. */
-    synchronized void pause() {
-        paused = true;
-        if (hid != null && registered) try {
-            if (host != null) hid.disconnect(host);          // sauber trennen, sonst hält der Fernseher die alte Verbindung noch für offen
-            leaving = true;
-            note("abmelden: " + hid.unregisterApp());
-        } catch (RuntimeException e) { leaving = false; note("abmelden: " + e.getMessage()); }
-        registered = false;
-        host = null;
-    }
+    /** App im Hintergrund: Android meldet die Tastatur dann selbst ab und trennt. Selbst abmelden würde ein schnelles Zurückkehren stören. */
+    synchronized void pause() { paused = true; }
 
     synchronized void close() {
-        pause();
+        paused = true;
+        if (hid != null && registered) try { hid.unregisterApp(); } catch (RuntimeException e) { /* App wird beendet */ }
+        registered = false;
+        host = null;
         if (receiving) { ctx.unregisterReceiver(bonded); receiving = false; }
         if (hid != null) adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid);
         hid = null;

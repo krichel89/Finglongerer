@@ -227,7 +227,7 @@ public class MainActivity extends BridgeActivity {
 
         void btPause() {
             BtKeyboard b = bt;
-            if (b != null && !b.pairing()) btWorker.execute(b::pause);
+            if (b != null && !b.pairing()) b.pause();
         }
 
         void shutdown() {

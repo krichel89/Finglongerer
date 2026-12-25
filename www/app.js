@@ -828,8 +828,11 @@ function buildTv() {
     kb, form);
   plugShow();
 }
+// Bluetooth-Tastatur verbinden; mehrere Aufrufe zugleich teilen sich einen Versuch
+let btTry = null;
+const btUp = () => btTry || (btTry = STNative.tv.btConnect().finally(() => { btTry = null; }));
 // Verbindung schon beim Öffnen des Reiters aufbauen, damit die erste Taste nicht darauf wartet; Fehler zeigt erst ein Tastendruck
-const tvWarm = () => { const c = tvLoad(); if (ui.tab === 'tv' && c.ip && c.paired && !document.hidden) { STNative.tv.connect(c.ip).catch(() => { /* egal */ }); if (btLoad().on) STNative.tv.btConnect().catch(() => { /* Meldung kommt beim Tippen */ }); } };
+const tvWarm = () => { const c = tvLoad(); if (ui.tab === 'tv' && c.ip && c.paired && !document.hidden) { STNative.tv.connect(c.ip).catch(() => { /* egal */ }); if (btLoad().on) btUp().catch(() => { /* Meldung kommt beim Tippen */ }); } };
 document.addEventListener('visibilitychange', tvWarm);
 const TABS = ['bose', 'tv', 'ha'];
 function setTab(name) {
@@ -863,7 +866,7 @@ function kbShow() {
 }
 // Der Fernseher fügt den gesendeten Text an der Cursorstelle ein: nur das Neue senden, Weggefallenes am Ende löschen
 // Der Weg (Bluetooth-Tastatur oder WLAN) wird beim Antippen der Tastatur festgelegt und gilt bis zum nächsten Antippen
-const kbOpen = () => { tvText.bt = btLoad().on ? STNative.tv.btConnect().then(() => true, e => { toast(e.message, true); return false; }) : null; };
+const kbOpen = () => { tvText.bt = btLoad().on ? btUp().then(() => true, e => { toast(e.message, true); return false; }) : null; };
 const tvSend = v => { tvText.chain = tvText.chain.then(async () => {
   if (!tvText.live) return;
   const ip = tvLoad().ip, prev = tvText.sent;
@@ -1198,7 +1201,7 @@ $('#bt-pair').addEventListener('click', ev => {
 // Neu verbinden ohne neue Kopplung
 $('#bt-con').addEventListener('click', ev => {
   clearInterval(btTimer); btSay(t('bt.con'));
-  tvBusy(ev.currentTarget, () => STNative.tv.btConnect()).then(() => { btSave({on: true}); $('#bt-on').checked = true; btSay(t('bt.paired')); }, e => btSay(e.message));
+  tvBusy(ev.currentTarget, btUp).then(() => { btSave({on: true}); $('#bt-on').checked = true; btSay(t('bt.paired')); }, e => { btSay(e.message); $('#kbdiag').click(); });
 });
 $('#bt-test').addEventListener('click', ev => {
   btSay(t('bt.run'));
