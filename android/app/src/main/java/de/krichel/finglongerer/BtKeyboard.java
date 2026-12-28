@@ -79,7 +79,7 @@ final class BtKeyboard {
         prefs = ctx.getSharedPreferences("btkeyboard", Context.MODE_PRIVATE);
     }
 
-    private synchronized void note(String s) {
+    synchronized void note(String s) {
         log.add((System.currentTimeMillis() - began) / 1000 + "s " + s);
         while (log.size() > 40) log.remove(0);
         notifyAll();
@@ -95,6 +95,9 @@ final class BtKeyboard {
     synchronized boolean connected() { return host != null && System.currentTimeMillis() - lastUp >= STABLE_MS; }
 
     boolean known() { return prefs.getString("host", null) != null; }
+
+    /** Gekoppelt, während die Tastatur abgemeldet war: der Fernseher kennt das Handy dann nur als Telefon und muss neu koppeln. */
+    boolean bare() { return prefs.getString("bare", null) != null; }
 
     boolean pairing() { return System.currentTimeMillis() < pairUntil; }
 
@@ -117,6 +120,7 @@ final class BtKeyboard {
         public void onAppStatusChanged(BluetoothDevice device, boolean on) {
             synchronized (BtKeyboard.this) { registered = on; if (!on) { host = null; leftAt = System.currentTimeMillis(); } }
             note(on ? "angemeldet" : "abgemeldet");
+            if (!on && pairing()) rejoin();
         }
 
         @Override
@@ -126,6 +130,7 @@ final class BtKeyboard {
                     host = device;
                     prefs.edit().putString("host", device.getAddress()).apply();
                     fresh = false;
+                    prefs.edit().remove("bare").apply();
                     lastUp = System.currentTimeMillis();
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED && ours(device)) {
                     if (connected()) pairUntil = 0;      // sie stand schon: der Fernseher kennt die Tastatur, die App darf selbst verbinden
@@ -166,6 +171,10 @@ final class BtKeyboard {
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             int st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0);
             note("Kopplung " + st);              // 10 keine, 11 läuft, 12 gekoppelt
+            if (d != null && pairing()) synchronized (BtKeyboard.this) {
+                if (!registered && st != BluetoothDevice.BOND_NONE) { note("Tastatur war beim Koppeln abgemeldet"); prefs.edit().putString("bare", "1").apply(); }
+                else if (st == BluetoothDevice.BOND_BONDING) prefs.edit().remove("bare").apply();
+            }
             // Gekoppelt ist noch nicht verbunden: das muss der Fernseher selbst tun, siehe connect(). Merken, damit „Verbinden“ ihn kennt.
             if (st == BluetoothDevice.BOND_BONDED && d != null && fresh && pairing()) prefs.edit().putString("host", d.getAddress()).apply();
         }
@@ -182,6 +191,16 @@ final class BtKeyboard {
                     note("verbinde erneut: " + hid.connect(d));
                 }
             }, 2, TimeUnit.SECONDS);
+        } catch (RejectedExecutionException e) { /* App wird beendet */ }
+    }
+
+    /** Während des Wartens abgemeldet worden: möglichst bald wieder anmelden (Android erlaubt das nur bei sichtbarer App oder laufendem Dienst). */
+    private void rejoin() {
+        try {
+            later.schedule(() -> {
+                if (!pairing()) return;
+                try { start(); } catch (IOException e) { rejoin(); }
+            }, SETTLE_MS, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) { /* App wird beendet */ }
     }
 
@@ -233,6 +252,7 @@ final class BtKeyboard {
             }
             retries = 0;
         }
+        prefs.edit().remove("bare").apply();
         fresh = true;
         pairUntil = System.currentTimeMillis() + WAIT_MS;
     }
@@ -245,6 +265,7 @@ final class BtKeyboard {
     synchronized void connect() throws IOException {
         start();
         if (connected()) { pairUntil = 0; return; }
+        if (bare()) throw new IOException("BT:redo");
         String a = prefs.getString("host", null);
         if (a == null) throw new IOException("BT:pair");
         BluetoothDevice d = adapter.getRemoteDevice(a);

@@ -1190,7 +1190,7 @@ const btSay = s => { $('#bt-res').textContent = s; };
 let btTimer = 0;
 const btStateShow = () => {
   const s = STNative.tv.btState();
-  $('#bt-state').textContent = s === 'connected' ? t('bt.stOn') : s === 'known' ? t('bt.stKnown') : t('bt.stNone');
+  $('#bt-state').textContent = s === 'connected' ? t('bt.stOn') : s === 'redo' ? t('bt.stRedo') : s === 'known' ? t('bt.stKnown') : t('bt.stNone');
   return s === 'connected';
 };
 const btOk = () => { clearInterval(btTimer); btSave({on: true}); $('#bt-on').checked = true; btStateShow(); btSay(t('bt.paired')); };
@@ -1200,6 +1200,7 @@ function btWait() {
   const end = Date.now() + 180000;
   btTimer = setInterval(() => {
     if (btStateShow()) btOk();
+    else if (STNative.tv.btState() === 'redo') { clearInterval(btTimer); btSay(t('err.btRedo')); }
     else if (Date.now() > end) { clearInterval(btTimer); btSay(t('bt.timeout')); }
   }, 1000);
 }

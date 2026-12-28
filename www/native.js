@@ -72,7 +72,7 @@
     if (m[1] === 'net') throw new Error(T('err.tvNet'));
     if (m[1] === 'auth') throw new Error(T('err.tvAuth'));
     if (m[1] === 'ip') throw new Error(T('err.tvIp'));
-    if (m[1] === 'bt') throw Object.assign(new Error(T({perm: 'err.btPerm', off: 'err.btOff', pair: 'err.btPair', conn: 'err.btConn', cut: 'err.btCut', reg: 'err.btReg'}[m[2]] || 'err.btNone')), {btCut: m[2] === 'cut'});
+    if (m[1] === 'bt') throw Object.assign(new Error(T({perm: 'err.btPerm', off: 'err.btOff', pair: 'err.btPair', conn: 'err.btConn', cut: 'err.btCut', reg: 'err.btReg', redo: 'err.btRedo'}[m[2]] || 'err.btNone')), {btCut: m[2] === 'cut'});
     if (m[1] === 'mic') throw new Error(T('err.tvMic'));
     if (m[1] === 'code') throw new Error(T('err.tvCode', m[2] || ''));
     throw new Error(T('err.tvOther', m[2] || r));

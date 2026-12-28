@@ -219,26 +219,30 @@ public class MainActivity extends BridgeActivity {
 
         /** Stand der Bluetooth-Tastatur: "connected", "known" (gekoppelt, nicht verbunden) oder "". */
         @JavascriptInterface
-        public String btState() { BtKeyboard b = bt; return b != null && b.connected() ? "connected" : getSharedPreferences("btkeyboard", MODE_PRIVATE).contains("host") ? "known" : ""; }
+        public String btState() { BtKeyboard b = bt; return b != null && b.connected() ? "connected" : b != null && b.bare() ? "redo" : getSharedPreferences("btkeyboard", MODE_PRIVATE).contains("host") ? "known" : ""; }
 
         private final Runnable sleepAgain = () -> getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        /** Bildschirm anlassen, solange der Fernseher sich verbinden soll: geht er aus, meldet Android die Tastatur ab. */
+        /** Solange der Fernseher sich verbinden soll: Bildschirm anlassen und Tastatur auch dann angemeldet halten, wenn die App nicht vorn ist. */
         private void awake(boolean on) {
             View v = getWindow().getDecorView();
             v.removeCallbacks(sleepAgain);
             if (on) runOnUiThread(() -> getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
             v.postDelayed(sleepAgain, on ? BtKeyboard.WAIT_MS : 0);
+            try { if (on) BtService.start(MainActivity.this); else BtService.stop(MainActivity.this); }
+            catch (RuntimeException e) { if (bt != null) bt.note("Dienst: " + e.getClass().getSimpleName()); }      // ohne ihn geht es, solange die App vorn bleibt
         }
 
         /** Nach dem Dialog „Handy sichtbar machen“ wieder anmelden, falls Android die Tastatur dabei abgemeldet hat. */
         void btResume() {
             BtKeyboard b = bt;
+            if (b != null) b.note("App vorn");
             if (b != null && b.pairing()) btWorker.execute(() -> { try { Thread.sleep(800); b.start(); } catch (Exception e) { /* steht in der Diagnose */ } });
         }
 
         void btPause() {
             BtKeyboard b = bt;
+            if (b != null) b.note("App im Hintergrund");
             if (b != null && !b.pairing()) b.pause();
         }
 
