@@ -4,6 +4,10 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.7
+- Einstellungen → Google TV: Fernbedienung (WLAN) und Buchstaben-Tastatur (Bluetooth) stehen jetzt in zwei getrennten Kästen, jede Taste nennt ihre Verbindung, und der Stand von Bluetooth wird angezeigt.
+- Bluetooth-Tastatur: Beim Koppeln verbindet sich nicht mehr das Handy, sondern es wartet auf den Fernseher. Viele Android-Fernseher lehnen eine Tastatur sonst ab und trennen sofort.
+
 ## 0.41.6
 - Bluetooth-Tastatur: „Verbunden“ gilt erst, wenn die Verbindung auch hält. Trennt der Fernseher gleich wieder, versucht die App es mehrmals und meldet das eigens. Geht die Verbindung beim Tippen verloren, baut die App sie neu auf und tippt weiter.
 - Beim schnellen Zurückkehren in die App konnte Android die neue Anmeldung der Tastatur gleich wieder löschen; die App wartet jetzt kurz.

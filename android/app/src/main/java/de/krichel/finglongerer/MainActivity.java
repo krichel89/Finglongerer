@@ -198,9 +198,10 @@ public class MainActivity extends BridgeActivity {
                 switch (fn) {
                     case "btPair":
                         bt.pair();
+                        awake(true);
                         runOnUiThread(() -> startActivity(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180)));
                         break;
-                    case "btConnect": bt.connect(); break;
+                    case "btConnect": bt.connect(); awake(false); break;
                     default:
                         if (!arg.matches("^\\d{1,5}(,\\d{1,5}){0,299}$")) return "ERR:other:Text";
                         String[] a = arg.split(",");
@@ -211,13 +212,24 @@ public class MainActivity extends BridgeActivity {
                 return "ok";
             } catch (Exception e) {
                 String m = String.valueOf(e.getMessage());
+                if (m.equals("BT:cut")) awake(true);
                 return m.startsWith("BT:") ? "ERR:bt:" + m.substring(3) : "ERR:other:" + m;
             }
         }
 
         /** Stand der Bluetooth-Tastatur: "connected", "known" (gekoppelt, nicht verbunden) oder "". */
         @JavascriptInterface
-        public String btState() { BtKeyboard b = bt; return b == null ? "" : b.connected() ? "connected" : b.known() ? "known" : ""; }
+        public String btState() { BtKeyboard b = bt; return b != null && b.connected() ? "connected" : getSharedPreferences("btkeyboard", MODE_PRIVATE).contains("host") ? "known" : ""; }
+
+        private final Runnable sleepAgain = () -> getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        /** Bildschirm anlassen, solange der Fernseher sich verbinden soll: geht er aus, meldet Android die Tastatur ab. */
+        private void awake(boolean on) {
+            View v = getWindow().getDecorView();
+            v.removeCallbacks(sleepAgain);
+            if (on) runOnUiThread(() -> getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+            v.postDelayed(sleepAgain, on ? BtKeyboard.WAIT_MS : 0);
+        }
 
         /** Nach dem Dialog „Handy sichtbar machen“ wieder anmelden, falls Android die Tastatur dabei abgemeldet hat. */
         void btResume() {

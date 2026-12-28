@@ -543,7 +543,7 @@ $('#btn-settings').onclick = () => {
   cfg.speakers.forEach((sp, i) => { if (sp.ip) rs.append(el('option', {value: i, text: sp.name})); });
   $('#reboot-go').disabled = !rs.options.length;
   if (!$('#scan-net').value.trim()) $('#scan-net').value = netPrefix();
-  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; haFill(); plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; $('#bt-on').checked = btLoad().on; $('#bt-de').checked = btLoad().de; btSay(''); tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
+  $('#tab-bose').checked = ui.tabs.bose; $('#tab-tv').checked = ui.tabs.tv; $('#tab-ha').checked = ui.tabs.ha; $('#ha-url').value = haLoad().url; $('#ha-clean').checked = haLoad().clean; $('#ha-token').value = haLoad().token; haFill(); plugOptions([]); seqFill(); updUrl = ''; $('#upd').textContent = t('upd.check'); $('#upd-res').textContent = ''; $('#tv-ip').value = tvLoad().ip; $('#bt-on').checked = btLoad().on; $('#bt-de').checked = btLoad().de; btSay(''); btStateShow(); tvMac = tvLoad().mac; $('#tv-code-row').hidden = true; $('#tv-res').textContent = ''; $('#tv-found').textContent = '';
   setStab(ui.tab); $('#dlg').showModal(); haSync();
 };
 $('#reboot-go').onclick = async e => {
@@ -1188,21 +1188,31 @@ let updUrl = '';
 // Handy als Bluetooth-Tastatur: koppeln (am Fernseher bestätigen), dann Probewort
 const btSay = s => { $('#bt-res').textContent = s; };
 let btTimer = 0;
+const btStateShow = () => {
+  const s = STNative.tv.btState();
+  $('#bt-state').textContent = s === 'connected' ? t('bt.stOn') : s === 'known' ? t('bt.stKnown') : t('bt.stNone');
+  return s === 'connected';
+};
+const btOk = () => { clearInterval(btTimer); btSave({on: true}); $('#bt-on').checked = true; btStateShow(); btSay(t('bt.paired')); };
+// Bis zu drei Minuten warten, dass der Fernseher sich verbindet
+function btWait() {
+  clearInterval(btTimer);
+  const end = Date.now() + 180000;
+  btTimer = setInterval(() => {
+    if (btStateShow()) btOk();
+    else if (Date.now() > end) { clearInterval(btTimer); btSay(t('bt.timeout')); }
+  }, 1000);
+}
 $('#bt-pair').addEventListener('click', ev => {
   clearInterval(btTimer); btSay('…');
-  tvBusy(ev.currentTarget, () => STNative.tv.btPair()).then(() => {
-    btSay(t('bt.pairing')); const end = Date.now() + 180000;
-    btTimer = setInterval(() => {
-      if (STNative.tv.btState() === 'connected') { clearInterval(btTimer); btSave({on: true}); $('#bt-on').checked = true; btSay(t('bt.paired')); }
-      else if (Date.now() > end) { clearInterval(btTimer); btSay(t('bt.timeout')); }
-    }, 1000);
-  }, e => btSay(e.message));
+  tvBusy(ev.currentTarget, () => STNative.tv.btPair()).then(() => { btSay(t('bt.pairing')); btWait(); }, e => btSay(e.message));
 });
-// Neu verbinden ohne neue Kopplung
+// Neu verbinden ohne neue Kopplung; lehnt der Fernseher ab, wartet die App auf seinen Versuch
 $('#bt-con').addEventListener('click', ev => {
   clearInterval(btTimer); btSay(t('bt.con'));
-  tvBusy(ev.currentTarget, btUp).then(() => { btSave({on: true}); $('#bt-on').checked = true; btSay(t('bt.paired')); }, e => { btSay(e.message); $('#kbdiag').click(); });
+  tvBusy(ev.currentTarget, btUp).then(btOk, e => { btSay(e.message); if (e.btCut) btWait(); else btStateShow(); });
 });
+$('#dlg').addEventListener('close', () => clearInterval(btTimer));
 $('#bt-test').addEventListener('click', ev => {
   btSay(t('bt.run'));
   tvBusy(ev.currentTarget, () => STNative.tv.btType(STCore.btKeys('Zypern 5', btLoad().de))).then(() => btSay(t('bt.tested')), e => btSay(e.message));
@@ -1211,7 +1221,7 @@ $('#bt-on').addEventListener('change', e => btSave({on: e.target.checked}));
 $('#bt-de').addEventListener('change', e => btSave({de: e.target.checked}));
 $('#kbdiag').addEventListener('click', async () => {
   const out = $('#kbdiag-res'); out.hidden = false; out.value = '…';
-  try { out.value = String(await STNative.tv.imeLog()); out.focus(); out.select(); } catch (e) { out.value = e.message; }
+  try { out.value = String(await STNative.tv.imeLog()); out.scrollTop = out.scrollHeight; } catch (e) { out.value = e.message; }
 });
 $('#upd').addEventListener('click', async () => {
   const b = $('#upd'), out = $('#upd-res');

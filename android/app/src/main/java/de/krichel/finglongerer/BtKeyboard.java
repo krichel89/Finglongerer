@@ -45,6 +45,7 @@ final class BtKeyboard {
         0xC0);
     private static final int REPORT_ID = 1;
     private static final int STABLE_MS = 1500;
+    static final int WAIT_MS = 180000;       // so lange darf am Fernseher gekoppelt bzw. „Verbinden“ gedrückt werden
     private static final int SETTLE_MS = 1000;
 
     private static byte[] bytes(int... v) {
@@ -68,7 +69,8 @@ final class BtKeyboard {
     private int retries;                     // eigene Versuche seit der letzten Verbindung
     private long lastUp;                     // seit wann verbunden
     private final long began = System.currentTimeMillis();
-    private volatile long pairUntil;         // bis dahin gilt ein neu verbundenes Gerät als der Fernseher
+    private volatile boolean fresh;          // frisch zum Koppeln bereit: das nächste Gerät, das sich verbindet, ist der Fernseher
+    private volatile long pairUntil;         // bis dahin wartet die App auf den Fernseher: nicht selbst verbinden
 
     BtKeyboard(Context c) {
         ctx = c.getApplicationContext();
@@ -89,7 +91,8 @@ final class BtKeyboard {
         return b.toString();
     }
 
-    synchronized boolean connected() { return host != null; }
+    /** Verbunden zählt erst, wenn es kurz gehalten hat. */
+    synchronized boolean connected() { return host != null && System.currentTimeMillis() - lastUp >= STABLE_MS; }
 
     boolean known() { return prefs.getString("host", null) != null; }
 
@@ -122,9 +125,10 @@ final class BtKeyboard {
                 if (state == BluetoothProfile.STATE_CONNECTED && ours(device)) {
                     host = device;
                     prefs.edit().putString("host", device.getAddress()).apply();
-                    pairUntil = 0;
+                    fresh = false;
                     lastUp = System.currentTimeMillis();
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED && ours(device)) {
+                    if (connected()) pairUntil = 0;      // sie stand schon: der Fernseher kennt die Tastatur, die App darf selbst verbinden
                     if (host != null && System.currentTimeMillis() - lastUp > 10000) retries = 0;      // hielt eine Weile: wieder alle Versuche erlauben
                     host = null;
                     drops++;
@@ -151,31 +155,30 @@ final class BtKeyboard {
     };
 
     /** Nur der gemerkte Fernseher zählt (sonst ginge Text an ein anderes gekoppeltes Gerät, etwa einen PC); beim Koppeln das neue Gerät. */
-    private boolean ours(BluetoothDevice d) { return pairing() || d.getAddress().equals(prefs.getString("host", null)); }
+    private boolean ours(BluetoothDevice d) { return fresh && pairing() || d.getAddress().equals(prefs.getString("host", null)); }
 
     private synchronized BluetoothHidDevice hid() { return hid; }
 
-    /** Neu gekoppelt: manche Fernseher verbinden sich danach nicht von selbst, dann verbindet das Handy. */
+    /** Beim Koppeln den Fernseher merken. */
     private final BroadcastReceiver bonded = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             int st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0);
             note("Kopplung " + st);              // 10 keine, 11 läuft, 12 gekoppelt
-            if (st != BluetoothDevice.BOND_BONDED || d == null || !pairing()) return;
-            retries = 0;
-            again(d);
+            // Gekoppelt ist noch nicht verbunden: das muss der Fernseher selbst tun, siehe connect(). Merken, damit „Verbinden“ ihn kennt.
+            if (st == BluetoothDevice.BOND_BONDED && d != null && fresh && pairing()) prefs.edit().putString("host", d.getAddress()).apply();
         }
     };
 
-    /** Nach einem Abbruch oder frischer Kopplung selbst verbinden, höchstens dreimal hintereinander und nur bei offener App. */
+    /** Nach einem Abbruch selbst verbinden, höchstens dreimal hintereinander und nur bei offener App. */
     private synchronized void again(BluetoothDevice d) {
-        if (paused || retries >= 3) return;
+        if (paused || pairing() || retries >= 3) return;
         retries++;
         try {
             later.schedule(() -> {
                 synchronized (BtKeyboard.this) {
-                    if (paused || !registered || hid == null || host != null || d.getBondState() != BluetoothDevice.BOND_BONDED) return;
+                    if (paused || pairing() || !registered || hid == null || host != null || d.getBondState() != BluetoothDevice.BOND_BONDED) return;
                     note("verbinde erneut: " + hid.connect(d));
                 }
             }, 2, TimeUnit.SECONDS);
@@ -230,20 +233,25 @@ final class BtKeyboard {
             }
             retries = 0;
         }
-        pairUntil = System.currentTimeMillis() + 180000;
+        fresh = true;
+        pairUntil = System.currentTimeMillis() + WAIT_MS;
     }
 
-    /** Mit dem gemerkten Fernseher verbinden. */
+    /**
+     * Mit dem gemerkten Fernseher verbinden. Android-Fernseher nehmen eine Tastatur, die sich von selbst meldet, erst an, wenn sie sich
+     * einmal selbst mit ihr verbunden haben (hh_connection_allowed in btif_hh.cc); vorher trennen sie sofort wieder. Dann wartet die App,
+     * bis am Fernseher „Verbinden“ gedrückt wird, und versucht es so lange nicht selbst: das würde dessen Versuch stören.
+     */
     synchronized void connect() throws IOException {
         start();
-        if (host != null && System.currentTimeMillis() - lastUp > STABLE_MS) return;
+        if (connected()) { pairUntil = 0; return; }
         String a = prefs.getString("host", null);
         if (a == null) throw new IOException("BT:pair");
         BluetoothDevice d = adapter.getRemoteDevice(a);
         if (d.getBondState() != BluetoothDevice.BOND_BONDED) throw new IOException("BT:pair");
-        boolean cut = false;                     // der Fernseher nahm an und trennte gleich wieder
-        for (int i = 0; i < 3; i++) {
-            if (host == null) {
+        boolean cut = pairing();                 // wir warten schon auf den Fernseher
+        for (int i = 0; i < 2; i++) {
+            if (host == null && !pairing()) {
                 if (hid.getConnectionState(d) == BluetoothProfile.STATE_CONNECTED) { host = d; lastUp = System.currentTimeMillis(); }      // der Fernseher war schneller
                 else {
                     final int before = drops;
@@ -252,15 +260,16 @@ final class BtKeyboard {
                     await(() -> host != null || drops != before || !registered, 5000);
                 }
             }
-            // Erst eine Verbindung, die kurz hält, zählt: manche Fernseher nehmen an und trennen sofort wieder
+            // Erst eine Verbindung, die kurz hält, zählt
             if (host != null) {
-                if (!await(() -> host == null, STABLE_MS)) { retries = 0; return; }
+                if (!await(() -> host == null, STABLE_MS)) { retries = 0; pairUntil = 0; return; }
                 cut = true;
                 note("gleich wieder getrennt");
             }
-            if (i < 2) await(() -> host != null, 1000 * (i + 1));      // Pause; verbindet der Fernseher selbst, gilt das auch
+            if (i < 1) await(() -> host != null, 1500);      // Pause; verbindet der Fernseher selbst, gilt das auch
             if (!registered) start();
         }
+        if (cut && !pairing()) { pairUntil = System.currentTimeMillis() + WAIT_MS; note("warte auf den Fernseher"); }
         throw new IOException(cut ? "BT:cut" : "BT:conn");
     }
 

@@ -69,23 +69,30 @@
     <p class="hint" data-i18n="set.hintGroup"></p>
     </div>
     <div class="spane" data-stab="tv" hidden>
+    <p class="hint" data-i18n="set.tvTwo"></p>
+    <section class="conn">
     <h3 data-i18n="set.tv"></h3>
+    <p class="hint" data-i18n="set.hintTv"></p>
     <input id="tv-ip" data-i18n-ph="ph.tvip" inputmode="decimal" autocomplete="off" spellcheck="false">
     <button type="button" id="tv-find" data-i18n="set.tvFind"></button>
     <div id="tv-found"></div>
     <div class="row2"><button type="button" id="tv-pair" data-i18n="set.tvPair"></button><button type="button" id="tv-test" data-i18n="set.tvTest"></button></div>
     <div class="row2" id="tv-code-row" hidden><input id="tv-code" data-i18n-ph="ph.tvCode" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="tv-code-go" data-i18n="set.tvCodeGo"></button></div>
     <p class="hint" id="tv-res"></p>
-    <p class="hint" data-i18n="set.hintTv"></p>
+    </section>
+    <section class="conn">
     <h3 data-i18n="set.bt"></h3>
     <p class="hint" data-i18n="set.hintBt"></p>
-    <div class="row2"><button type="button" id="bt-pair" data-i18n="set.btPair"></button><button type="button" id="bt-con" data-i18n="set.btCon"></button></div>
-    <div class="row2"><button type="button" id="bt-test" data-i18n="set.btTest"></button></div>
-    <p class="hint" id="bt-res"></p>
     <label class="chk"><input type="checkbox" id="bt-on"> <span data-i18n="set.btOn"></span></label>
+    <p id="bt-state"></p>
+    <ol class="hint steps"><li data-i18n="bt.step1"></li><li data-i18n="bt.step2"></li><li data-i18n="bt.step3"></li></ol>
+    <div class="row2"><button type="button" id="bt-pair" data-i18n="set.btPair"></button><button type="button" id="bt-con" data-i18n="set.btCon"></button></div>
+    <button type="button" id="bt-test" data-i18n="set.btTest"></button>
+    <p class="hint" id="bt-res"></p>
     <label class="chk"><input type="checkbox" id="bt-de"> <span data-i18n="set.btDe"></span></label>
     <button type="button" id="kbdiag" data-i18n="set.kbdiag"></button>
-    <textarea id="kbdiag-res" rows="6" readonly hidden spellcheck="false"></textarea>
+    <textarea id="kbdiag-res" rows="14" readonly hidden spellcheck="false"></textarea>
+    </section>
     <h3 data-i18n="set.seq"></h3>
     <p class="hint" data-i18n="seq.hint"></p>
     <h4 data-i18n="seq.onTitle"></h4>

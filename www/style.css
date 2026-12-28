@@ -172,3 +172,11 @@ html.ha main{padding-bottom:0}
 #updbar{display:flex;justify-content:center;padding:4px 16px}#updbar[hidden]{display:none}#updbar button{background:#238636;border-color:#2ea043;color:#fff;font-weight:600;padding:8px 14px}
 #tvbody .dpad button,.vol button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #kbdiag-res{width:100%;font-family:monospace;font-size:.7rem}
+
+/* Einstellungen Google TV: die zwei Verbindungen (WLAN, Bluetooth) sichtbar getrennt */
+.conn{border:1px solid var(--line,#3a3f4b);border-radius:12px;padding:10px 12px 12px;display:grid;gap:12px}
+.conn h3{margin:0;color:var(--fg,inherit)}
+.conn .row2[hidden]{display:none}
+.steps{padding-left:20px;margin:0}
+.steps li{margin:4px 0}
+#bt-state{margin:0;font-weight:600}
