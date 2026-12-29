@@ -14,7 +14,7 @@ function applyStatic() {
   if ($('#version').textContent) $('#version').textContent = t('set.version', window.APP_VERSION || '?');
 }
 applyStatic();
-let cfg = {speakers: [], groups: []}, state = [], dragging = false, inflight = 0, lastRefresh = 0, refSeq = 0, drawnSig = '';
+let cfg = {speakers: [], groups: []}, state = [], dragging = false, inflight = 0, lastRefresh = 0, refSeq = 0, refRun = 0, drawnSig = '';
 const pending = {};            // Knopf-Schlüssel -> Ablaufzeit (Infinity solange der Befehl läuft)
 // Virtuelle Balance (Gruppe ohne Stereopaar): gleiche Rechnung wie core.js doDuo; damit lassen sich Gesamtlautstärke und Balance
 // aus den Boxen zurücklesen, ohne dass sie "wandern" (Zugewandte Seite wird bis zum Max etwas lauter, abgewandte leiser).
@@ -344,14 +344,16 @@ function render() {
 }
 
 async function refresh(force) {
-  if (!force && (document.hidden || inflight || dragging || ui.tab !== 'bose')) return;   // andere Reiter zeigen keine Boxen: nicht abfragen
-  const seq = ++refSeq;
+  // Läuft schon eine Abfrage, keine zweite starten: sie würde die erste entwerten, und bei langsamen Boxen käme nie ein Stand an
+  if (!force && (document.hidden || inflight || refRun || dragging || ui.tab !== 'bose')) return;   // andere Reiter zeigen keine Boxen: nicht abfragen
+  const seq = ++refSeq; refRun++;
   try {
     const j = await api('/api/state');
     if (seq !== refSeq) return;            // inzwischen wurde etwas gestellt oder neu abgefragt: dieser Stand ist überholt
     cfg = j.config; state = j.speakers; lastRefresh = Date.now();
     if (!force && JSON.stringify([cfg, state]) === drawnSig) paint(); else render();   // nichts geändert: nicht neu zeichnen
   } catch (e) { if (seq === refSeq) toast(e.message, true); }
+  finally { refRun--; }
 }
 
 // ---- Bedienung

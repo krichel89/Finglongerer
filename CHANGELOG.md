@@ -4,6 +4,9 @@ Versionierung nach `MAJOR.MINOR.PATCH`. Neue Version setzen: `node scripts/set-v
 (ändert `package.json`, `www/version.js` und die Android-Version zugleich), dann hier eintragen, committen
 und mit `git tag v0.3.0 && git push --tags` markieren – das erzeugt ein GitHub-Release mit der APK.
 
+## 0.41.9
+- Bose: Die Anzeige blieb stehen, wenn die Abfrage der Boxen länger als 1,5 Sekunden dauerte, zum Beispiel weil eine eingetragene Box nicht erreichbar war. Die App startete die Abfrage dann immer wieder neu und verwarf die laufende (seit 0.40.5). Jetzt wartet sie, bis die laufende fertig ist.
+
 ## 0.41.8
 - Bluetooth koppeln: Die Tastatur bleibt jetzt auch angemeldet, wenn die App beim Koppeln nicht vorn ist (Kopplungsdialog, Bluetooth-Einstellungen). Vorher meldete Android sie ab, und der Fernseher lernte das Handy nur als Telefon kennen. Passiert das doch, sagt die App es und bittet, neu zu koppeln.
 
